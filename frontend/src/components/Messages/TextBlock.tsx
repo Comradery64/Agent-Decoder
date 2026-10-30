@@ -1,4 +1,4 @@
-import { useState, Children, isValidElement } from "react";
+import { memo, useState, Children, isValidElement } from "react";
 import type { CSSProperties, ReactNode, ReactElement } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -237,7 +237,8 @@ const rehypePlugins = [() => highlight];
 // Rendered markdown keyed by source text, so re-renders and switching back to
 // a session skip parsing + highlighting. ReactMarkdown (sync) is a pure
 // function, so its output is safe to reuse. Map order gives LRU eviction.
-const MAX_CACHED = 3000;
+// Sized for several long chats: one Codex session alone can hold ~4000 blocks.
+const MAX_CACHED = 20000;
 const renderedByText = new Map<string, ReactElement>();
 
 function renderMarkdown(text: string): ReactElement {
@@ -254,7 +255,9 @@ function renderMarkdown(text: string): ReactElement {
   return el;
 }
 
-export function TextBlock({ text, className, style }: TextBlockProps) {
+// Memoized: message lists re-render often, and each re-render otherwise
+// re-renders every block (~20k renders per session switch on long chats).
+export const TextBlock = memo(function TextBlock({ text, className, style }: TextBlockProps) {
   return (
     <div
       className={["prose-content", className].filter(Boolean).join(" ")}
@@ -263,4 +266,4 @@ export function TextBlock({ text, className, style }: TextBlockProps) {
       {renderMarkdown(text)}
     </div>
   );
-}
+});
