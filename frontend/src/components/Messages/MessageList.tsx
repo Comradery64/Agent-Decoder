@@ -1,4 +1,4 @@
-import { useRef, useContext, useEffect } from "react";
+import { useRef, useContext, useEffect, useLayoutEffect, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { Message, Recap, TextBlock } from "../../api/types";
@@ -13,6 +13,10 @@ import { useSessionDetail, isSessionActive } from "./hooks/useSessionDetail";
 import { useScrollController } from "./hooks/useScrollController";
 import { formatRelative } from "../../utils/formatRelative";
 import { LoadingAnimation } from "../ui/LoadingAnimation";
+
+// Initial and per-scroll-up history window sizes, in list items (turns).
+const HISTORY_WINDOW = 40;
+const HISTORY_BATCH = 40;
 
 // ---------------------------------------------------------------------------
 // CommandBadge — shown for slash command records (/exit, /compact, etc.)
@@ -331,7 +335,20 @@ export default function MessageList({
   const msgToAnchorRef = useRef(new Map<string, string>());
 
   const { detail, ephemerals } = useSessionDetail(sessionId);
-  useScrollController(
+
+  // History window: render only the newest HISTORY_WINDOW items on open (a long
+  // chat is tens of thousands of DOM nodes, which made every session switch
+  // take seconds), then prepend HISTORY_BATCH older ones whenever the reader
+  // scrolls near the top, or as far back as a search/"Show in chat" target.
+  // `start` is the index of the first rendered list item, frozen per session
+  // so streamed messages extend the window at the bottom instead of sliding it.
+  const [win, setWin] = useState<{ sid: string; start: number } | null>(null);
+  const start = win?.sid === sessionId ? win.start : null;
+  // Written during render (after listItems exists), read by the effects below.
+  const windowRef = useRef({ from: 0, target: -1 });
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  const capturePrepend = useScrollController(
     containerRef,
     sessionId,
     detail,
@@ -339,7 +356,34 @@ export default function MessageList({
     pendingScrollMessageId,
     setPendingScrollMessageId,
     optimisticActive,
+    start ?? -1,
   );
+
+  // Freeze the initial window once the session's items are known, and widen
+  // it when a pending jump targets a message above it.
+  useLayoutEffect(() => {
+    // Right after a switch, detail can still be the previous session's.
+    if (detail?.id !== sessionId) return;
+    const { from, target } = windowRef.current;
+    if (target >= 0 && target < from) setWin({ sid: sessionId, start: Math.max(0, target - 2) });
+    else if (start === null) setWin({ sid: sessionId, start: from });
+  }, [detail, sessionId, start, pendingScrollMessageId]);
+
+  // Load older turns once the sentinel above the first rendered turn comes
+  // within reach. Re-created per window so a still-visible sentinel fires again.
+  useEffect(() => {
+    const root = containerRef?.current;
+    const el = sentinelRef.current;
+    if (!root || !el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries[0]?.isIntersecting) return;
+      io.disconnect();
+      capturePrepend();
+      setWin({ sid: sessionId, start: Math.max(0, windowRef.current.from - HISTORY_BATCH) });
+    }, { root, rootMargin: "1500px 0px 0px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [start, sessionId, containerRef, capturePrepend]);
 
   // Compute isActive defensively so the hooks below run with a stable
   // value even when ``detail`` is still loading. Hooks must run in the
@@ -458,6 +502,18 @@ export default function MessageList({
     msgToAnchorRef.current = map;
   }
 
+  const from = Math.min(start ?? Math.max(0, listItems.length - HISTORY_WINDOW), listItems.length);
+  let target = -1;
+  if (pendingScrollMessageId) {
+    const anchorId = msgToAnchorRef.current.get(pendingScrollMessageId) ?? pendingScrollMessageId;
+    target = listItems.findIndex((it) => {
+      if (it.kind !== "turn") return false;
+      const t = turns[it.turnIndex];
+      return (t.kind === "assistant" ? t.messages[0]?.id : t.message.id) === anchorId;
+    });
+  }
+  windowRef.current = { from, target };
+
   // The streaming indicator is gated SOLELY by optimisticActive — parent
   // sets it on submit, clears it on turn-complete (active→false transition
   // notified via onActiveChange) or stall. JSONL-derived isActive is NOT
@@ -544,7 +600,8 @@ export default function MessageList({
         overflowX: "hidden",
       }}
     >
-      {listItems.map((item) => {
+      {from > 0 && <div ref={sentinelRef} aria-hidden style={{ height: 1 }} />}
+      {listItems.slice(from).map((item) => {
         if (item.kind === "ephemeral") {
           const pair = ephemeralPairs[item.pairIndex];
           return (

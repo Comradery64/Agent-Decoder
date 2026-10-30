@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { SessionDetail } from "../../../api/types";
 import { SCROLL } from "../../../config/ui";
 
@@ -51,7 +51,10 @@ export function useScrollController(
   pendingScrollMessageId: string | null,
   setPendingScrollMessageId: (id: string | null) => void,
   optimisticActive: boolean = false,
-): void {
+  // Changes whenever MessageList's history window grows (it renders only the
+  // newest turns and prepends older ones on scroll-up / search jumps).
+  renderedFrom: number = 0,
+): () => void {
   // Should this view auto-follow content growth (streaming, first load)?
   // Direction-based, NOT a distance threshold: any deliberate upward scroll
   // stops following; only returning to the bottom re-engages it. A distance
@@ -310,5 +313,29 @@ export function useScrollController(
     el.setAttribute("data-highlight", "1");
     const t = setTimeout(() => el.removeAttribute("data-highlight"), SCROLL.SEARCH_HIGHLIGHT_MS);
     return () => clearTimeout(t);
-  }, [detail, sessionId, pendingScrollMessageId, setPendingScrollMessageId, containerRef, msgToAnchorRef]);
+  }, [detail, sessionId, pendingScrollMessageId, setPendingScrollMessageId, containerRef, msgToAnchorRef, renderedFrom]);
+
+  // History prepend: MessageList calls the returned function right before it
+  // renders older turns above the current ones; once they're in the DOM, keep
+  // the reader's view fixed by shifting scrollTop by the added height. The new
+  // position is recorded as the session's own so resettle() doesn't undo it.
+  // Absolute (not +=), so it's a no-op if native scroll anchoring already did it.
+  const prependRef = useRef<{ top: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const before = prependRef.current;
+    prependRef.current = null;
+    const container = containerRef?.current;
+    if (!before || !container) return;
+    const top = before.top + (container.scrollHeight - before.height);
+    scrollPositionsBySession.set(sessionId, { top, height: container.scrollHeight });
+    if (Math.abs(container.scrollTop - top) > 1) {
+      programmaticRef.current = true;
+      container.scrollTop = top;
+    }
+  }, [renderedFrom, containerRef, sessionId]);
+
+  return useCallback(() => {
+    const container = containerRef?.current;
+    if (container) prependRef.current = { top: container.scrollTop, height: container.scrollHeight };
+  }, [containerRef]);
 }
