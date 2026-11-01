@@ -48,7 +48,9 @@ _REASONING_PLACEHOLDER = "🔒 Reasoning (encrypted)"
 # title inference and the user-message count, mirroring how the Claude parser
 # marks injected context. Detection: the message text begins with one of these
 # wrapper tags. ``<turn_aborted>`` is Codex's interruption note (also meta).
+# AGENTS.md content arrives as a markdown heading, not an XML tag.
 _CODEX_META_WRAPPERS = (
+    "# AGENTS.md instructions",
     "<environment_context",
     "<workspace_roots",
     "<permission_profile",

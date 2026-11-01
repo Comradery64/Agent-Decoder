@@ -103,6 +103,23 @@ class TestSessionMetadata:
         session, _ = parsed
         assert session.is_subagent is False
 
+    def test_agents_md_injection_is_not_the_title(self, tmp_path: Path):
+        def user(text: str) -> dict:
+            return {"timestamp": "2026-01-01T00:00:01Z", "type": "response_item",
+                    "payload": {"type": "message", "role": "user",
+                                "content": [{"type": "input_text", "text": text}]}}
+        p = tmp_path / "rollout-agents.jsonl"
+        p.write_text("\n".join(json.dumps(r) for r in [
+            {"timestamp": "2026-01-01T00:00:00Z", "type": "session_meta",
+             "payload": {"id": "00000000-0000-0000-0000-00000000000a",
+                         "timestamp": "2026-01-01T00:00:00Z", "cwd": "/tmp/demo"}},
+            user("# AGENTS.md instructions\n\n<INSTRUCTIONS>\nbe nice\n</INSTRUCTIONS>"),
+            user("Fix the menu bar icon"),
+        ]) + "\n")
+        session, _ = CodexAdapter().parse(p)
+        assert session.title == "Fix the menu bar icon"
+        assert session.user_message_count == 1
+
     def test_subagent_flag_from_session_meta_source(self, tmp_path: Path):
         p = tmp_path / "rollout-sub.jsonl"
         p.write_text(json.dumps({
