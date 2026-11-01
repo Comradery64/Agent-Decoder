@@ -105,6 +105,7 @@ export interface Session {
   git_branch: string | null;
   is_worktree: boolean;
   is_fork: boolean;
+  is_subagent?: boolean;
   permission_mode: string | null;
   last_message_role: "user" | "assistant" | "system" | null;
   provider?: string; // "claude" | "codex" — drives provider skin
@@ -218,6 +219,7 @@ export interface AppConfig {
   host: string;
   edit_enabled: boolean;
   show_provider_tag: boolean;
+  show_codex_subagents: boolean;
   claude_default_permission_mode: PermissionMode;
   chat_send_shortcut: ChatSendShortcut;
   native_pty_font_family: NativePtyFontFamily;

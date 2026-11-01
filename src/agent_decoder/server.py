@@ -999,6 +999,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             "git_branch": None,
             "is_worktree": False,
             "is_fork": False,
+            "is_subagent": False,
             "permission_mode": pending.permission_mode,
             "last_message_role": None,
             # Provider drives the FE skin + caps for the empty chat. A pending

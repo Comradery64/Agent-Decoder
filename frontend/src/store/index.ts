@@ -62,6 +62,9 @@ interface AppState {
   // config at boot and on Settings save. Off by default.
   showProviderTag: boolean;
   setShowProviderTag: (show: boolean) => void;
+  // Mirror of AppConfig.show_codex_subagents — off hides subagent rows.
+  showCodexSubagents: boolean;
+  setShowCodexSubagents: (show: boolean) => void;
 
   selectSession: (id: string | null) => void;
   setPendingScrollMessageId: (id: string | null) => void;
@@ -134,6 +137,8 @@ export const useAppStore = create<AppState>((set) => ({
     set({ providers: Object.fromEntries(providers.map((p) => [p.name, p])) }),
   showProviderTag: false,
   setShowProviderTag: (show) => set({ showProviderTag: show }),
+  showCodexSubagents: false,
+  setShowCodexSubagents: (show) => set({ showCodexSubagents: show }),
 
   selectSession: (id) => set({ selectedSessionId: id }),
   setPendingScrollMessageId: (id) => set({ pendingScrollMessageId: id }),

@@ -99,6 +99,25 @@ class TestSessionMetadata:
         session, _ = parsed
         assert session.model == "gpt-5.5"
 
+    def test_not_subagent(self, parsed):
+        session, _ = parsed
+        assert session.is_subagent is False
+
+    def test_subagent_flag_from_session_meta_source(self, tmp_path: Path):
+        p = tmp_path / "rollout-sub.jsonl"
+        p.write_text(json.dumps({
+            "timestamp": "2026-01-01T00:00:00Z",
+            "type": "session_meta",
+            "payload": {
+                "id": "00000000-0000-0000-0000-000000000009",
+                "timestamp": "2026-01-01T00:00:00Z",
+                "cwd": "/tmp/demo",
+                "source": {"subagent": {"thread_spawn": {"parent_thread_id": "p"}}},
+            },
+        }) + "\n")
+        session, _ = CodexAdapter().parse(p)
+        assert session.is_subagent is True
+
     def test_cwd(self, parsed):
         session, _ = parsed
         assert session.cwd == "/Volumes/ExternalDrive/Dev/demo-project"

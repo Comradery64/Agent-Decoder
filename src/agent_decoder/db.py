@@ -339,6 +339,7 @@ class Database:
                 git_branch TEXT,
                 is_worktree INTEGER NOT NULL DEFAULT 0,
                 is_fork INTEGER NOT NULL DEFAULT 0,
+                is_subagent INTEGER NOT NULL DEFAULT 0,
                 permission_mode TEXT,
                 provider TEXT NOT NULL DEFAULT 'claude',
                 file_mtime REAL,
@@ -485,6 +486,7 @@ class Database:
         await self._conn.commit()
         await self._migrate_add_is_fork()
         await self._migrate_add_provider()
+        await self._migrate_add_is_subagent()
         await self._migrate_add_session_meta_flags()
         await self._migrate_add_content_hash()
 
@@ -539,6 +541,32 @@ class Database:
                     "ALTER TABLE sessions ADD COLUMN is_fork INTEGER NOT NULL DEFAULT 0"
                 )
                 await self._conn.commit()
+
+    async def _migrate_add_is_subagent(self) -> None:
+        """Idempotent: add is_subagent column, then re-parse Codex sessions once
+        so existing rows pick up the flag."""
+        assert self._conn is not None
+        async with self._conn.execute(
+            "SELECT name FROM pragma_table_info('sessions') WHERE name='is_subagent'"
+        ) as cur:
+            if not await cur.fetchone():
+                await self._conn.execute(
+                    "ALTER TABLE sessions ADD COLUMN is_subagent INTEGER NOT NULL DEFAULT 0"
+                )
+        # Separate one-shot flag: an older build sharing this DB can rewrite
+        # rows after the column exists, so the reset can't key off the column.
+        async with self._conn.execute(
+            "SELECT 1 FROM _meta WHERE key = 'codex_subagent_reparse_v1'"
+        ) as cur:
+            done = await cur.fetchone()
+        if not done:
+            await self._conn.execute(
+                "UPDATE sessions SET file_mtime = NULL WHERE provider = 'codex'"
+            )
+            await self._conn.execute(
+                "INSERT OR REPLACE INTO _meta (key, value) VALUES ('codex_subagent_reparse_v1', '1')"
+            )
+        await self._conn.commit()
 
     async def _migrate_add_provider(self) -> None:
         """Idempotent: add provider column to existing DBs."""
@@ -832,8 +860,8 @@ class Database:
             INSERT OR REPLACE INTO sessions
                 (id, project_id, file_path, title, model, started_at, updated_at,
                  message_count, user_message_count, cwd, git_branch, is_worktree,
-                 is_fork, permission_mode, provider, file_mtime)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 is_fork, is_subagent, permission_mode, provider, file_mtime)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session.id,
@@ -849,6 +877,7 @@ class Database:
                 session.git_branch,
                 1 if session.is_worktree else 0,
                 1 if session.is_fork else 0,
+                1 if session.is_subagent else 0,
                 session.permission_mode,
                 session.provider,
                 file_mtime,
@@ -1448,6 +1477,7 @@ class Database:
             "git_branch": srow["git_branch"],
             "is_worktree": bool(srow["is_worktree"]),
             "is_fork": bool(srow["is_fork"]) if "is_fork" in srow.keys() else False,
+            "is_subagent": bool(srow["is_subagent"]) if "is_subagent" in srow.keys() else False,
             "permission_mode": srow["permission_mode"],
             "provider": srow["provider"] if "provider" in srow.keys() else "claude",
             "last_message_role": srow["last_message_role"],
@@ -2106,6 +2136,7 @@ def _row_to_session(row: aiosqlite.Row) -> Session:
         git_branch=row["git_branch"],
         is_worktree=bool(row["is_worktree"]),
         is_fork=bool(row["is_fork"]) if "is_fork" in keys else False,
+        is_subagent=bool(row["is_subagent"]) if "is_subagent" in keys else False,
         permission_mode=row["permission_mode"],
         provider=row["provider"] if "provider" in keys else "claude",
         last_message_role=row["last_message_role"],

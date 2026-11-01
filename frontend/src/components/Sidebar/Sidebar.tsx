@@ -583,6 +583,7 @@ export default function Sidebar() {
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
 
   const showParentFolder = useAppStore((s) => s.showParentFolder);
+  const showCodexSubagents = useAppStore((s) => s.showCodexSubagents);
 
   const showFlat = sessionSortOrder !== "alpha";
 
@@ -828,7 +829,8 @@ export default function Sidebar() {
 
   const sortedFlatSessions = useMemo(() => {
     const filtered = flatSessions.filter((s) =>
-      showArchive ? archived.has(s.id) : !archived.has(s.id)
+      (showArchive ? archived.has(s.id) : !archived.has(s.id)) &&
+      (showCodexSubagents || !s.is_subagent)
     );
     if (sessionSortOrder === "recent") {
       filtered.sort((a, b) =>
@@ -840,7 +842,7 @@ export default function Sidebar() {
       );
     }
     return filtered;
-  }, [flatSessions, sessionSortOrder, showArchive, archived]);
+  }, [flatSessions, sessionSortOrder, showArchive, archived, showCodexSubagents]);
 
   // Rendered row count, reset when the sort or archive view changes.
   const listKey = `${sessionSortOrder}|${showArchive}`;

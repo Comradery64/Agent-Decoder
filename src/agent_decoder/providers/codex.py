@@ -214,6 +214,7 @@ class CodexAdapter(ProviderAdapter):
         session_id: str | None = None
         cwd: str | None = None
         git_branch: str | None = None
+        is_subagent = False
         session_started_at: datetime | None = None
         model: str | None = None
         last_usage: TokenUsage | None = None
@@ -277,6 +278,8 @@ class CodexAdapter(ProviderAdapter):
                     session_id = payload.get("id")
                     cwd = payload.get("cwd")
                     git_branch = (payload.get("git") or {}).get("branch")
+                    source = payload.get("source")
+                    is_subagent = isinstance(source, dict) and "subagent" in source
                     meta_ts_str = payload.get("timestamp", "")
                     if meta_ts_str:
                         try:
@@ -433,6 +436,7 @@ class CodexAdapter(ProviderAdapter):
             started_at=started_at,
             updated_at=updated_at,
             provider="codex",
+            is_subagent=is_subagent,
             message_count=len(messages),
             user_message_count=sum(
                 1 for m in messages if m.role == "user" and not m.is_meta

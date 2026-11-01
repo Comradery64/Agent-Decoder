@@ -120,6 +120,8 @@ class Session(BaseModel):
     git_branch: Optional[str] = None
     is_worktree: bool = False
     is_fork: bool = False
+    # Codex thread spawned by another agent (session_meta.source.subagent).
+    is_subagent: bool = False
     permission_mode: Optional[str] = None
     provider: str = "claude"
     last_message_role: Optional[Literal["user", "assistant", "system"]] = None
@@ -201,6 +203,9 @@ class AppConfig(BaseModel):
     # Show a small per-provider tag on non-Claude sidebar rows. Off by default
     # — opt-in, since a tag on every chat adds clutter as more CLIs integrate.
     show_provider_tag: bool = False
+    # List Codex subagent threads as their own sidebar sessions. Off by
+    # default — each spawned agent otherwise adds an "AGENTS.md" row.
+    show_codex_subagents: bool = False
     # Ingest Claude Code sub-agent (Task tool) transcripts — stored under
     # <project-dir>/<session>/subagents/agent-*.jsonl — and merge them into
     # their parent session as sidechain branches. Off by default: the scanner

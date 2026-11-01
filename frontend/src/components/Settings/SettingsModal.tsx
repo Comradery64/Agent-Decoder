@@ -40,6 +40,7 @@ export default function SettingsModal() {
   const showParentFolder = useAppStore((s) => s.showParentFolder);
   const setShowParentFolder = useAppStore((s) => s.setShowParentFolder);
   const setShowProviderTag = useAppStore((s) => s.setShowProviderTag);
+  const setShowCodexSubagents = useAppStore((s) => s.setShowCodexSubagents);
   // Seed from the boot-time config fetch (warmed by App.tsx for theme). If the
   // cache hasn't populated yet — e.g. opened before the boot fetch resolved —
   // fall back to the deduped fetcher so we don't fire a second call.
@@ -257,6 +258,15 @@ export default function SettingsModal() {
                       onChange={(v) => {
                         setShowProviderTag(v);
                         if (config) save({ ...config, show_provider_tag: v });
+                      }}
+                    />
+                    <ToggleRow
+                      label="Show Codex subagent sessions"
+                      hint="Lists agents spawned by a Codex chat as their own sessions"
+                      checked={config?.show_codex_subagents ?? false}
+                      onChange={(v) => {
+                        setShowCodexSubagents(v);
+                        if (config) save({ ...config, show_codex_subagents: v });
                       }}
                     />
                   </>
