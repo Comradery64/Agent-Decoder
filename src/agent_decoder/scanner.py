@@ -145,7 +145,9 @@ async def scan_paths(
                 yield project, jsonl_file
 
             if include_subagents:
-                for jsonl_file in sorted(project_dir.glob("*/subagents/*.jsonl")):
+                for jsonl_file in sorted(
+                    project_dir.glob("*/subagents/**/agent-*.jsonl")
+                ):
                     if ".bak." in jsonl_file.name or _is_dangling(jsonl_file):
                         continue
                     yield project, jsonl_file

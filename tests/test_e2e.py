@@ -861,7 +861,11 @@ async def edit_client():
         tmp_path = Path(tmp)
         db_path = tmp_path / "test.db"
 
-        session_file = tmp_path / SIMPLE_JSONL.name
+        # Real on-disk layout: <root>/projects/<dir>/<session>.jsonl —
+        # files outside it are not owned by any provider and are skipped.
+        session_dir = tmp_path / "projects" / "-edit-test"
+        session_dir.mkdir(parents=True)
+        session_file = session_dir / SIMPLE_JSONL.name
         shutil.copy(SIMPLE_JSONL, session_file)
 
         async with Database(db_path) as db:
@@ -885,7 +889,7 @@ async def edit_client():
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         ) as c:
-            yield c, tmp_path
+            yield c, session_dir
 
 
 @pytest.fixture
