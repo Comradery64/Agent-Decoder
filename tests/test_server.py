@@ -889,3 +889,109 @@ async def test_kill_after_server_restart_terminates_without_focusing(
             response = await client.post("/api/pty/kill", json={"session_id": sid})
             assert response.status_code == 200, response.text
     assert not await terminal.exists()
+
+
+# ---------------------------------------------------------------------------
+# Watcher routing: nested orchestration files under <session>/subagents/**
+# must never be indexed as (or over) the parent session.
+# ---------------------------------------------------------------------------
+
+
+def _jsonl_line(**fields) -> str:
+    return json.dumps(fields)
+
+
+_PARENT_ID = "dddddddd-0000-0000-0000-000000000001"
+
+
+def _write_parent_with_workflow_files(tmp_path: Path) -> dict:
+    root = tmp_path / "root"
+    proj = root / "projects" / "-repo"
+    proj.mkdir(parents=True)
+    parent_file = proj / f"{_PARENT_ID}.jsonl"
+    parent_file.write_text(
+        "\n".join(
+            [
+                _jsonl_line(
+                    type="custom-title", customTitle="Parent chat", sessionId=_PARENT_ID
+                ),
+                _jsonl_line(
+                    type="user",
+                    uuid="main-1",
+                    parentUuid=None,
+                    message={"role": "user", "content": "kick off workflow"},
+                    timestamp="2026-01-01T00:00:00Z",
+                    sessionId=_PARENT_ID,
+                    cwd="/repo",
+                ),
+                _jsonl_line(
+                    type="user",
+                    uuid="main-2",
+                    parentUuid="main-1",
+                    message={"role": "user", "content": "second parent msg"},
+                    timestamp="2026-01-01T00:00:01Z",
+                    sessionId=_PARENT_ID,
+                    cwd="/repo",
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    wf = proj / _PARENT_ID / "subagents" / "workflows" / "wf_test-1"
+    wf.mkdir(parents=True)
+    # Workflow agent transcript: carries the PARENT's sessionId on every line.
+    agent = wf / "agent-wf1.jsonl"
+    agent.write_text(
+        _jsonl_line(
+            type="user",
+            uuid="wf-side-1",
+            parentUuid=None,
+            isSidechain=True,
+            message={"role": "user", "content": "workflow agent task"},
+            timestamp="2026-01-01T00:00:02Z",
+            sessionId=_PARENT_ID,
+            cwd="/elsewhere",
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    # Workflow journal: no sessionId at all.
+    journal = wf / "journal.jsonl"
+    journal.write_text('{"event":"start"}\n', encoding="utf-8")
+    # ~/.claude/jobs timeline: no projects/ component at all.
+    jobs = root / "jobs" / "0abc"
+    jobs.mkdir(parents=True)
+    timeline = jobs / "timeline.jsonl"
+    timeline.write_text('{"event":"tick"}\n', encoding="utf-8")
+    return {"root": root, "agent": agent, "journal": journal, "timeline": timeline}
+
+
+@pytest.mark.parametrize("include_subagent_chats", [False, True])
+async def test_watcher_nested_workflow_files_do_not_clobber_parent(
+    tmp_path, capsys, include_subagent_chats
+):
+    files = _write_parent_with_workflow_files(tmp_path)
+    db_path = tmp_path / "test.db"
+    async with Database(db_path) as db:
+        await db.init_schema()
+    config = AppConfig(
+        data_paths=[str(files["root"])],
+        codex_data_paths=[],
+        include_subagent_chats=include_subagent_chats,
+    )
+    app = _make_app(db_path, config)
+    async with await _client(app) as c:
+        assert (await c.post("/api/refresh")).status_code == 200
+        # Simulate the recursive watcher delivering each nested file.
+        async with Database(db_path) as db:
+            for key in ("agent", "journal", "timeline"):
+                await app.state.scan_one(db, files[key])
+        detail = (await c.get(f"/api/sessions/{_PARENT_ID}")).json()
+
+    assert detail["title"] == "Parent chat"
+    assert detail["cwd"] == "/repo"
+    ids = {m["id"] for m in detail["messages"]}
+    assert {"main-1", "main-2"} <= ids
+    assert ("wf-side-1" in ids) is include_subagent_chats
+    assert "Warning" not in capsys.readouterr().out

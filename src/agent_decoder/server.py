@@ -457,8 +457,13 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         return [Path(p).expanduser() for p in _state["config"].get_all_scan_paths()]
 
     def _is_subagent_path(session_path: Path) -> bool:
-        """True for <session>/subagents/agent-*.jsonl transcript files."""
-        return session_path.parent.name == "subagents"
+        """True for sub-agent transcripts anywhere under <session>/subagents/,
+        including workflow agents at subagents/workflows/<wf>/agent-*.jsonl.
+        Those carry the PARENT's sessionId, so they must take the merge path,
+        never the full upsert_session/upsert_messages path."""
+        return "subagents" in session_path.parts and session_path.name.startswith(
+            "agent-"
+        )
 
     async def _ingest_subagent_file(db: Database, session_path: Path) -> None:
         """Parse a sub-agent (Task tool) transcript and merge its messages
@@ -483,7 +488,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         not fatal: the messages still get ingested and simply surface as an
         orphan sidechain root.
         """
-        adapter = registry.adapter_for_path(session_path) or registry.get("claude")
+        adapter = registry.adapter_for_path(session_path)
+        if adapter is None:
+            return
         session, messages = await asyncio.to_thread(adapter.parse, session_path)
 
         meta_path = session_path.parent / f"{session_path.stem}.meta.json"
@@ -645,7 +652,12 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             root_path = project_dir.parent.parent  # <root>/projects/<proj>/<session>
             project = build_project_from_dir(project_dir.name, str(root_path))
             current_mtime = session_path.stat().st_mtime
-            adapter = registry.adapter_for_path(session_path) or registry.get("claude")
+            # No fallback adapter: the recursive watcher also delivers
+            # non-session .jsonl (workflow journals, ~/.claude/jobs timelines)
+            # that no provider owns — those are simply not sessions.
+            adapter = registry.adapter_for_path(session_path)
+            if adapter is None:
+                return
             stored_mtime = await _stored_mtime(db, session_path, adapter.name)
             if stored_mtime == current_mtime:
                 return
@@ -826,6 +838,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                     await _pty_manager.shutdown()
 
     app = FastAPI(title="Agent Decoder", version="0.1.0", lifespan=lifespan)
+    app.state.scan_one = _scan_one  # watcher entry point; exposed for tests
     # Session-detail responses are megabytes of JSON for old chats; gzip cuts
     # transfer time by ~10x. minimum_size avoids overhead for tiny payloads.
     # Localhost-only app, so there's no network to save bytes on: default

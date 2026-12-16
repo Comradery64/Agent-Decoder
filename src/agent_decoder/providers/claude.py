@@ -74,10 +74,18 @@ class ClaudeAdapter(ProviderAdapter):
     # -- Path ownership -------------------------------------------------------
 
     def owns_path(self, path: Path) -> bool:
-        """Return True for ``.jsonl`` files nested under a ``projects/`` directory.
+        """Return True for Claude session and sub-agent ``.jsonl`` files.
 
         Claude sessions live at ``<root>/projects/<mangled-dir>/<uuid>.jsonl``.
         Codex sessions live under ``.codex/sessions/…`` (no ``projects/`` dir),
         so these two sets are disjoint.
         """
-        return path.suffix == ".jsonl" and "projects" in path.parts
+        if path.suffix != ".jsonl" or "projects" not in path.parts:
+            return False
+        # Top-level session: <root>/projects/<dir>/<uuid>.jsonl
+        if path.parent.parent.name == "projects":
+            return True
+        # Sub-agent transcript anywhere under <session>/subagents/ (merged into
+        # the parent by the server). Everything else nested there — e.g.
+        # workflow journal.jsonl — is orchestration logging, not a session.
+        return "subagents" in path.parts and path.name.startswith("agent-")

@@ -99,6 +99,17 @@ class TestOwnsPath:
         path = Path("/home/user/.codex/sessions/rollout-abc123.jsonl")
         assert adapter.owns_path(path) is False
 
+    def test_true_for_subagent_transcripts(self, adapter: ClaudeAdapter) -> None:
+        base = "/home/u/.claude/projects/-p/abc/subagents"
+        assert adapter.owns_path(Path(f"{base}/agent-1.jsonl")) is True
+        assert adapter.owns_path(Path(f"{base}/workflows/wf_1/agent-2.jsonl")) is True
+
+    def test_false_for_workflow_journal(self, adapter: ClaudeAdapter) -> None:
+        path = Path(
+            "/home/u/.claude/projects/-p/abc/subagents/workflows/wf_1/journal.jsonl"
+        )
+        assert adapter.owns_path(path) is False
+
     def test_false_for_non_jsonl(self, adapter: ClaudeAdapter) -> None:
         path = Path("/home/user/.claude/projects/-foo/session.txt")
         assert adapter.owns_path(path) is False
