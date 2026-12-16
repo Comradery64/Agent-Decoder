@@ -23,9 +23,10 @@ export function ProjectGroup({ project, displayName, isExpanded, onToggle, archi
   const selectSession = useAppStore((s) => s.selectSession);
   const selectProject = useAppStore((s) => s.selectProject);
   const sessionSortOrder = useAppStore((s) => s.sessionSortOrder);
+  const showCodexSubagents = useAppStore((s) => s.showCodexSubagents);
 
   const sortedSessions = useMemo(() => {
-    const copy = sessions.filter((s) => !archivedIds.has(s.id));
+    const copy = sessions.filter((s) => !archivedIds.has(s.id) && (showCodexSubagents || !s.is_subagent));
     if (sessionSortOrder === "recent") {
       copy.sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
     } else if (sessionSortOrder === "oldest") {
@@ -34,7 +35,7 @@ export function ProjectGroup({ project, displayName, isExpanded, onToggle, archi
       copy.sort((a, b) => (a.title ?? "Untitled").localeCompare(b.title ?? "Untitled"));
     }
     return copy;
-  }, [sessions, sessionSortOrder, archivedIds]);
+  }, [sessions, sessionSortOrder, archivedIds, showCodexSubagents]);
 
   useEffect(() => {
     if (!isExpanded) return;

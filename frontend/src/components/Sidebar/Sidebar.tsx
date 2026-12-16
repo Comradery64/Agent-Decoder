@@ -17,6 +17,11 @@ import { FileExplorer } from "./FileExplorer";
 import { useRunnerStatuses } from "./hooks/useRunnerStatuses";
 import { ConfirmDialog } from "../Messages/ConfirmDialog";
 
+// The flat list can hold thousands of sessions; mounting them all made every
+// session switch and theme change restyle ~20k nodes. Render a batch and add
+// more as the list nears its bottom.
+const FLAT_BATCH = 150;
+
 function loadStoredSidebarWidth(): number {
   if (typeof window === "undefined") return SIDEBAR.DEFAULT_WIDTH;
   const raw = lsGetRaw(LS.SIDEBAR_WIDTH);
@@ -582,6 +587,7 @@ export default function Sidebar() {
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
 
   const showParentFolder = useAppStore((s) => s.showParentFolder);
+  const showCodexSubagents = useAppStore((s) => s.showCodexSubagents);
 
   const showFlat = sessionSortOrder !== "alpha";
 
@@ -827,7 +833,8 @@ export default function Sidebar() {
 
   const sortedFlatSessions = useMemo(() => {
     const filtered = flatSessions.filter((s) =>
-      showArchive ? archived.has(s.id) : !archived.has(s.id)
+      (showArchive ? archived.has(s.id) : !archived.has(s.id)) &&
+      (showCodexSubagents || !s.is_subagent)
     );
     if (sessionSortOrder === "recent") {
       filtered.sort((a, b) =>
@@ -839,7 +846,28 @@ export default function Sidebar() {
       );
     }
     return filtered;
-  }, [flatSessions, sessionSortOrder, showArchive, archived]);
+  }, [flatSessions, sessionSortOrder, showArchive, archived, showCodexSubagents]);
+
+  // Rendered row count, reset when the sort or archive view changes.
+  const listKey = `${sessionSortOrder}|${showArchive}`;
+  const [flatLimit, setFlatLimit] = useState({ key: listKey, n: FLAT_BATCH });
+  const flatCount = flatLimit.key === listKey ? flatLimit.n : FLAT_BATCH;
+  const renderedFlatSessions = useMemo(
+    () => sortedFlatSessions.slice(0, flatCount),
+    [sortedFlatSessions, flatCount]
+  );
+  const flatSentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = flatSentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries[0]?.isIntersecting) return;
+      io.disconnect();
+      setFlatLimit({ key: listKey, n: flatCount + FLAT_BATCH });
+    }, { root: el.closest("[data-overlayscrollbars-viewport]"), rootMargin: "0px 0px 800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [listKey, flatCount, renderedFlatSessions]);
 
   // Issue #12 — poll busy snapshots for sessions visible in the flat list
   // (recents / archive) and the starred section. Project groups poll their
@@ -847,10 +875,10 @@ export default function Sidebar() {
   // Two coalesced timers worst case; far better than per-item polling.
   const visibleFlatIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const s of sortedFlatSessions) ids.add(s.id);
+    for (const s of renderedFlatSessions) ids.add(s.id);
     for (const s of starredSessions) ids.add(s.id);
     return [...ids];
-  }, [sortedFlatSessions, starredSessions]);
+  }, [renderedFlatSessions, starredSessions]);
   const runnerStatuses = useRunnerStatuses(visibleFlatIds);
 
   const handleSelectAll = useCallback(() => {
@@ -1031,7 +1059,7 @@ export default function Sidebar() {
                       Loading…
                     </div>
                   )}
-                  {!flatLoading && sortedFlatSessions.map((session) => (
+                  {!flatLoading && renderedFlatSessions.map((session) => (
                     <SessionItem
                       key={session.id}
                       session={session}
@@ -1041,6 +1069,9 @@ export default function Sidebar() {
                       onToggleSelect={handleToggleSessionSelected}
                     />
                   ))}
+                  {!flatLoading && flatCount < sortedFlatSessions.length && (
+                    <div ref={flatSentinelRef} aria-hidden style={{ height: 1 }} />
+                  )}
                   {!flatLoading && sortedFlatSessions.length === 0 && (
                     <div style={{ padding: "24px 16px", fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", lineHeight: 1.6 }}>
                       {showArchive ? "No archived sessions." : "No sessions found."}
