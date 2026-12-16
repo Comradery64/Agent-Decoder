@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Workflow sub-agent transcripts (`subagents/workflows/*/agent-*.jsonl`) no longer overwrite their parent session's title or delete its messages. Workflow journals and job timelines are no longer parsed as sessions.
+
 ## [0.3.6] - 2026-11-06
 
 ### Added
