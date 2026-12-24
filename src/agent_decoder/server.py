@@ -873,16 +873,38 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     # ~145k rows in Python — independently, uncached, on every dashboard view
     # (~6-12s each). We now load the corpus once and compute the whole bundle
     # behind a lock, keyed on a cheap sessions-table signature. Cache hits are
-    # the common case (dashboard re-opened, data unchanged → instant); the
-    # bundle recomputes only when a session is added/removed/re-indexed.
+    # the common case (dashboard re-opened, data unchanged → instant).
+    # A live agent changes the signature about once a second, and a recompute
+    # joins the whole corpus, so a stale bundle is served as is and refreshed in
+    # the background at most every ANALYTICS_REFRESH_S.
+    ANALYTICS_REFRESH_S = 300.0
     _analytics_cache: dict = {}
     _analytics_cache_sig: list = [None]  # boxed so the closure can rebind it
     _analytics_lock = asyncio.Lock()
+    _analytics_state: dict = {"computed_at": 0.0, "task": None}
+
+    async def _refresh_analytics() -> None:
+        try:
+            async with Database(db_path) as db:
+                await _compute_analytics(db, await db.analytics_signature())
+        except Exception as exc:
+            print(f"Warning: analytics refresh failed: {exc}")
 
     async def _analytics_bundle(db: Database) -> dict:
         sig = await db.analytics_signature()
-        if _analytics_cache_sig[0] == sig and _analytics_cache:
+        if _analytics_cache:
+            task = _analytics_state["task"]
+            age = time.monotonic() - _analytics_state["computed_at"]
+            if (
+                _analytics_cache_sig[0] != sig
+                and age >= ANALYTICS_REFRESH_S
+                and (task is None or task.done())
+            ):
+                _analytics_state["task"] = asyncio.create_task(_refresh_analytics())
             return _analytics_cache
+        return await _compute_analytics(db, sig)
+
+    async def _compute_analytics(db: Database, sig: tuple) -> dict:
         async with _analytics_lock:
             # Re-check: a concurrent request may have filled the cache while
             # we waited for the lock (browsers fetch all six in parallel).
@@ -896,6 +918,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             _analytics_cache.clear()
             _analytics_cache.update(bundle)
             _analytics_cache_sig[0] = sig
+            _analytics_state["computed_at"] = time.monotonic()
             return _analytics_cache
 
     # ------------------------------------------------------------------
@@ -1012,19 +1035,27 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         async with Database(db_path) as db:
             return await db.get_projects(data_sources=data_sources)
 
+    def _for_list(sessions: list) -> list:
+        """Cap titles for list rows: some are whole prompts (10k+ chars), which
+        made titles half of the session-list payload."""
+        for s in sessions:
+            if s.title:
+                s.title = s.title[:200]
+        return sessions
+
     @app.get("/api/projects/{project_id}/sessions")
     async def get_project_sessions(project_id: str):
         data_sources = _state["config"].get_active_data_sources()
         async with Database(db_path) as db:
-            return await db.get_sessions(
-                project_id=project_id, data_sources=data_sources
+            return _for_list(
+                await db.get_sessions(project_id=project_id, data_sources=data_sources)
             )
 
     @app.get("/api/sessions")
     async def get_all_sessions():
         data_sources = _state["config"].get_active_data_sources()
         async with Database(db_path) as db:
-            return await db.get_sessions(data_sources=data_sources)
+            return _for_list(await db.get_sessions(data_sources=data_sources))
 
     def _pending_session_placeholder(session_id: str, pending: _PendingSession):
         """Synthesize a minimal SessionDetail for a not-yet-materialised session.

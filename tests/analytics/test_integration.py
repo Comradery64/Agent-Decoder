@@ -111,3 +111,56 @@ async def test_prompts_endpoint_returns_ranked_list():
     top = prompts[0]
     assert top["cache_creation_tokens"] == 100
     assert top["cache_read_tokens"] == 50
+
+
+async def test_index_changes_do_not_recompute_corpus_analytics(monkeypatch):
+    """A live agent changes the index constantly; each change must not trigger
+    another whole-corpus aggregation."""
+    from agent_decoder import server
+    from agent_decoder.config import load_config
+
+    calls = 0
+    compute = server.analytics_fast.compute_bundle
+
+    async def counting(conn):
+        nonlocal calls
+        calls += 1
+        return await compute(conn)
+
+    monkeypatch.setattr(server.analytics_fast, "compute_bundle", counting)
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "test.db"
+        session_id = await _seed_db(db_path)
+        app = server.create_app(load_config(), db_path)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            for i in range(5):
+                async with Database(db_path) as db:
+                    await db.execute(
+                        "UPDATE sessions SET file_mtime = ? WHERE id = ?",
+                        (1000.0 + i, session_id),
+                    )
+                    await db.commit()
+                assert (await client.get("/api/analytics/daily")).status_code == 200
+    assert calls == 1
+
+
+async def test_session_list_caps_long_titles():
+    from agent_decoder.config import load_config
+    from agent_decoder.server import create_app
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "test.db"
+        session_id = await _seed_db(db_path)
+        async with Database(db_path) as db:
+            await db.execute(
+                "UPDATE sessions SET title = ? WHERE id = ?", ("x" * 5000, session_id)
+            )
+            await db.commit()
+        app = create_app(load_config(), db_path)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            rows = (await client.get("/api/sessions")).json()
+    assert [len(r["title"]) for r in rows] == [200]
