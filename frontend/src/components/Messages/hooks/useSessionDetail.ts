@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { EphemeralMessage, SessionDetail } from "../../../api/types";
 import { api } from "../../../api/client";
 import { getCached, setCached, invalidateCached, fetchSession } from "../../../api/sessionCache";
 import { type Turn } from "../groupMessages";
 import { on } from "../../../utils/events";
+import { coalesce } from "../../../utils/coalesce";
 
 const XML_TAG_RE = /<[a-z][a-z0-9-]*>[\s\S]*?<\/[a-z][a-z0-9-]*>/g;
 
@@ -76,26 +77,28 @@ export function useSessionDetail(sessionId: string) {
   }, [refetchEphemerals]);
 
   // Listen for live-reload refresh events. During streaming the backend's
-  // file watcher fires "refresh" repeatedly in quick succession, so the
-  // resulting getSession() calls can resolve out of order — without a
-  // sequence guard, a stale in-flight response landing after a fresher one
-  // would overwrite it, making a just-sent message flicker away until the
-  // next refresh (usually the turn's completion) restores it.
-  const refreshSeqRef = useRef(0);
+  // file watcher fires "refresh" repeatedly in quick succession. Coalescing
+  // keeps one getSession() in flight, so a stale response can't land after a
+  // fresher one, and large chats can't pile up requests.
   useEffect(() => {
-    return on("refresh", () => {
+    let cancelled = false;
+    const off = on("refresh", coalesce(async () => {
+      if (cancelled) return;
       invalidateCached(sessionId);
-      const seq = ++refreshSeqRef.current;
-      api.getSession(sessionId).then((d) => {
-        if (seq !== refreshSeqRef.current) return;
+      try {
+        const d = await api.getSession(sessionId);
+        if (cancelled) return;
         setCached(sessionId, d);
         // A refresh means the server observed a file-system change and
         // reparsed the session. Always accept the authoritative detail:
         // title/model metadata can change after message shape stabilizes,
         // and streaming can update text inside an existing content block.
         setDetail(d);
-      }).catch(logUnlessExpected404);
-    });
+      } catch (err) {
+        logUnlessExpected404(err);
+      }
+    }, 250));
+    return () => { cancelled = true; off(); };
   }, [sessionId]);
 
   // Listen for explicit mutations (edit/delete)

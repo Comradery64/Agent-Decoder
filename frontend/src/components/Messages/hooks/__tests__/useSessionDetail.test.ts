@@ -201,11 +201,10 @@ describe("useSessionDetail — live refresh reconciliation", () => {
     });
   });
 
-  it("ignores a stale refresh response that resolves after a newer one", async () => {
+  it("runs back-to-back refreshes one at a time and ends on the newest response", async () => {
     // Simulates the streaming case: two "refresh" events fire back to back
-    // (fast file-watcher churn), but their getSession() calls resolve out of
-    // order — the older request's response arrives last. The stale response
-    // must not clobber the fresher state.
+    // (fast file-watcher churn). The second must wait for the first, so an
+    // older response can never land after, and clobber, the fresher state.
     const stale = makeDetailWithText("sess-race", "Untitled", "partial");
     const fresh = {
       ...makeDetailWithText("sess-race", "Untitled", "final answer"),
@@ -224,18 +223,14 @@ describe("useSessionDetail — live refresh reconciliation", () => {
     await waitFor(() => expect(getSession).toHaveBeenCalledTimes(1));
 
     act(() => {
-      emit("refresh", undefined); // triggers the "stale" fetch
-      emit("refresh", undefined); // triggers the "fresh" fetch
+      emit("refresh", undefined); // starts the "stale" fetch
+      emit("refresh", undefined); // queued behind it
     });
-    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(3));
+    expect(getSession).toHaveBeenCalledTimes(2);
 
-    // Fresh request's fetch resolves first, then the older/stale one lands late.
-    await act(async () => {
-      resolveFresh(fresh);
-    });
-    await act(async () => {
-      resolveStale(stale);
-    });
+    await act(async () => { resolveStale(stale); });
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(3));
+    await act(async () => { resolveFresh(fresh); });
 
     expect(result.current.detail?.messages[1]?.content_blocks[0]).toMatchObject({
       type: "text",

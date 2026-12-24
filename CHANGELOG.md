@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - Workflow sub-agent transcripts (`subagents/workflows/*/agent-*.jsonl`) no longer overwrite their parent session's title or delete its messages. Workflow journals and job timelines are no longer parsed as sessions.
 - The page no longer sticks on "Loading…" while agents are running. Live-update refetches used to overlap and cancel each other faster than a large index could answer; they now run one at a time.
+- Dashboard analytics no longer re-aggregate the whole index on every session change; a cached result is served and refreshed in the background at most every 5 minutes.
+- Session lists cap titles at 200 characters.
 
 ## [0.3.6] - 2026-11-06
 

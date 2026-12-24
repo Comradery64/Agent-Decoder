@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { AgentRun } from "../api/types";
 import { navigateTo, useRoute } from "../router";
 import { useDebounce } from "../utils/useDebounce";
+import { coalesce } from "../utils/coalesce";
 import "./Runs.css";
 
 const states = ["queued", "starting", "running", "awaiting_input", "blocked", "completed", "failed", "canceled"];
@@ -45,14 +46,16 @@ export default function Runs() {
   }, [provider, state, projectQuery, query, page, runId]);
   useEffect(() => {
     setLoading(true);
-    void refresh();
+    let stopped = false;
+    const refetch = coalesce(async () => { if (!stopped) await refresh(); }, 1_000);
+    refetch();
     const events = new EventSource("/api/events");
     events.onmessage = (event) => {
-      try { if (["runs_changed", "refresh"].includes(JSON.parse(event.data).type)) void refresh(); } catch { /* ignore malformed event */ }
+      try { if (["runs_changed", "refresh"].includes(JSON.parse(event.data).type)) refetch(); } catch { /* ignore malformed event */ }
     };
-    events.onopen = () => void refresh();
-    const timer = window.setInterval(() => void refresh(), 15000);
-    return () => { ++generation.current; events.close(); window.clearInterval(timer); };
+    events.onopen = refetch;
+    const timer = window.setInterval(refetch, 15000);
+    return () => { stopped = true; ++generation.current; events.close(); window.clearInterval(timer); };
   }, [refresh]);
   const filtered = !!(provider || state || project || search || page);
   return <main className="runs-page">
