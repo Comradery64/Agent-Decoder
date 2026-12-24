@@ -1,0 +1,1 @@
+function e(e,t){let n=!1,r=!1,i=()=>{if(n){r=!0;return}n=!0,e().catch(()=>{}).finally(()=>{setTimeout(()=>{n=!1,r&&(r=!1,i())},t)})};return i}export{e as t};
