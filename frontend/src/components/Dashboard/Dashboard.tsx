@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { DailyBucket, DashboardData, FileTouchEntry, PricingTableResponse, ToolUsageEntry } from "../../api/types";
 import { useAppStore } from "../../store";
 import { on } from "../../utils/events";
+import { coalesce } from "../../utils/coalesce";
 import { navigateTo } from "../../router";
 import { ScrollContainer } from "../ScrollContainer";
 import { LoadingAnimation } from "../ui/LoadingAnimation";
@@ -48,22 +49,26 @@ export default function Dashboard() {
   // the most recent message ("where you left off").
   const goToChat = (id: string) => navigateTo(`/chat/${id}`);
 
-  const fetchRef = useRef(() => {});
+  const fetchRef = useRef<() => Promise<unknown>>(async () => {});
   fetchRef.current = () => {
     // Only show the loading screen when we have nothing cached to display.
     // A refresh/remount with cached data revalidates silently in the
     // background — the sections stay put and update in place on arrival.
     if (_cache.data === null) setLoading(true);
-    api.getDashboard()
+    const main = api.getDashboard()
       .then((d) => { _cache.data = d; setData(d); })
+      .catch(() => {})
       .finally(() => setLoading(false));
     // Side-fetches update in place on success. On failure we KEEP the last
     // good value rather than blanking the section — a transient slow/failed
     // reload must never tear down the activity strip, sparklines, or insight.
-    api.getDailyAnalytics().then((d) => { _cache.daily = d; setDaily(d); }).catch(() => {});
-    api.getFileTouches().then((d) => { _cache.touchedFiles = d; setTouchedFiles(d); }).catch(() => {});
-    api.getToolUsage().then((d) => { _cache.toolUsage = d; setToolUsage(d); }).catch(() => {});
-    api.getPricingTable().then((p) => { _cache.pricing = p; setPricing(p); }).catch(() => {});
+    return Promise.all([
+      main,
+      api.getDailyAnalytics().then((d) => { _cache.daily = d; setDaily(d); }).catch(() => {}),
+      api.getFileTouches().then((d) => { _cache.touchedFiles = d; setTouchedFiles(d); }).catch(() => {}),
+      api.getToolUsage().then((d) => { _cache.toolUsage = d; setToolUsage(d); }).catch(() => {}),
+      api.getPricingTable().then((p) => { _cache.pricing = p; setPricing(p); }).catch(() => {}),
+    ]);
   };
 
   const insight = useMemo(
@@ -71,8 +76,12 @@ export default function Dashboard() {
     [daily, toolUsage, data?.model_usage],
   );
 
-  useEffect(() => { fetchRef.current(); }, []);
-  useEffect(() => { return on("refresh", () => { fetchRef.current(); }); }, []);
+  // The analytics endpoints read the whole index, so keep refetches well apart.
+  useEffect(() => {
+    const refetch = coalesce(() => fetchRef.current(), 10_000);
+    refetch();
+    return on("refresh", refetch);
+  }, []);
 
   if (loading && !data) {
     return (

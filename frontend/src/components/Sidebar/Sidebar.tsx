@@ -8,6 +8,7 @@ import { navigateTo } from "../../router";
 import { LS, lsGetRaw, lsSetRaw } from "../../utils/localStorage";
 import { useArchivedSet, useStarredSet } from "../../utils/sessionMeta";
 import { on, emit } from "../../utils/events";
+import { coalesce } from "../../utils/coalesce";
 import { SIDEBAR } from "../../config/ui";
 import { SCROLLBAR_OPTIONS } from "../ScrollContainer";
 import { SidebarHeader } from "./SidebarHeader";
@@ -792,9 +793,13 @@ export default function Sidebar() {
     return () => { cancelled = true; };
   }, []);
 
-  // Reload all sessions on project list change. Single flat request instead of N per-project.
+  // Initial session load, once projects exist. Single flat request instead of N
+  // per-project. Keyed on "has projects", not the array: every refresh replaces
+  // the array, and re-running would cancel the in-flight load, leaving the
+  // list on "Loading…" for as long as refreshes outpace the response.
+  const hasProjects = projects.length > 0;
   useEffect(() => {
-    if (projects.length === 0) return;
+    if (!hasProjects) return;
     let cancelled = false;
     if (!flatLoadedRef.current) setFlatLoading(true);
     api.getAllSessions()
@@ -807,14 +812,14 @@ export default function Sidebar() {
       .catch(() => {})
       .finally(() => { if (!cancelled) setFlatLoading(false); });
     return () => { cancelled = true; };
-  }, [projects]);
+  }, [hasProjects]);
 
   // SSE refresh — update both projects and sessions directly without showing spinners
   useEffect(() => {
-    return on("refresh", () => {
-      api.getProjects().then(setProjects).catch(() => {});
-      api.getAllSessions().then(setFlatSessions).catch(() => {});
-    });
+    return on("refresh", coalesce(() => Promise.all([
+      api.getProjects().then(setProjects).catch(() => {}),
+      api.getAllSessions().then(setFlatSessions).catch(() => {}),
+    ]), 2_000));
   }, []);
 
   // Optimistic delete — drop rows from the flat list the instant the user
