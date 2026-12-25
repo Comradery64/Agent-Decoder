@@ -9,8 +9,10 @@ import type { SessionDetail } from "./types";
 
 type Fetcher = (id: string, limit?: number) => Promise<SessionDetail>;
 
-/** Messages in a first/refresh load; comfortably more than one screenful. */
-const TAIL = 300;
+/** Newest messages in a first load: comfortably more than one screenful. */
+const TAIL = 150;
+/** ...and after a live change, which rarely adds more than a few. */
+const REFRESH_TAIL = 50;
 const MAX_SIZE = 10;
 
 const _cache = new Map<string, SessionDetail>();
@@ -59,12 +61,18 @@ export function invalidateCached(id: string): void {
  * (history rewritten, or more new messages than the tail holds).
  */
 export function spliceTail(base: SessionDetail, tail: SessionDetail): SessionDetail | null {
-  if (!isPartial(tail)) return tail;
+  if (!isPartial(tail) && tail.messages.length === 0) return tail;
   const first = tail.messages[0]?.id;
   let at = base.messages.length - 1;
   while (at >= 0 && base.messages[at].id !== first) at--;
-  if (at < 0) return null;
-  const messages = [...base.messages.slice(0, at), ...tail.messages];
+  if (at < 0) return isPartial(tail) ? null : tail;
+  // Keep the old object for a message that didn't change, so its view needn't redraw.
+  const fresh = tail.messages.map((m, i) => {
+    const old = base.messages[at + i];
+    return old?.id === m.id && JSON.stringify(old) === JSON.stringify(m) ? old : m;
+  });
+  const messages = [...base.messages.slice(0, at), ...fresh];
+  if (!isPartial(tail)) return { ...tail, messages: fresh };
   if (isPartial(base)) return { ...tail, messages };
   if (messages.length !== tail.total_message_count) return null;
   return { ...tail, messages, total_message_count: undefined };
@@ -118,7 +126,7 @@ function loadTail(id: string, fetcher: Fetcher): Promise<SessionDetail> {
 export function refetchSession(id: string, fetcher: Fetcher): Promise<SessionDetail> {
   const existing = _refreshing.get(id);
   if (existing) return existing;
-  const p = fetcher(id, TAIL)
+  const p = fetcher(id, REFRESH_TAIL)
     .then(async (tail) => {
       const base = _cache.get(id);
       const next = base ? spliceTail(base, tail) : tail;

@@ -27,12 +27,12 @@ const anchors = (c: HTMLElement) =>
 describe("MessageList history window", () => {
   beforeEach(() => useAppStore.setState({ pendingScrollMessageId: null }));
 
-  it("renders only the newest 40 turns on open", () => {
+  it("renders only the newest turns on open", () => {
     const { container } = render(<MessageList sessionId="s1" />);
     const ids = anchors(container);
-    expect(ids).toHaveLength(40);
-    expect(ids[0]).toBe("m60");
-    expect(ids[39]).toBe("m99");
+    expect(ids).toHaveLength(12);
+    expect(ids[0]).toBe("m88");
+    expect(ids[11]).toBe("m99");
   });
 
   it("widens the window to reach a jump target above it", () => {
@@ -45,10 +45,10 @@ describe("MessageList history window", () => {
   it("keeps the same turns on screen when the older part of a long chat arrives", () => {
     shown.detail = { ...detail, messages: messages.slice(50), total_message_count: 100 };
     const { container, rerender } = render(<MessageList sessionId="s1" />);
-    expect(anchors(container)[0]).toBe("m60");
+    expect(anchors(container)[0]).toBe("m88");
     shown.detail = null;
     rerender(<MessageList sessionId="s1" recaps={[]} />);
-    expect(anchors(container)).toHaveLength(40);
-    expect(anchors(container)[0]).toBe("m60");
+    expect(anchors(container)).toHaveLength(12);
+    expect(anchors(container)[0]).toBe("m88");
   });
 });

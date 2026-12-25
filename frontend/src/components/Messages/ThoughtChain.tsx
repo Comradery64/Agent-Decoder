@@ -1,11 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
-import {
-  SCROLLBAR_OPTIONS,
-  SCROLLBAR_OPTIONS_BOTH,
-  SCROLLBAR_OPTIONS_X,
-} from "../ScrollContainer";
+import { NativeScroll } from "../ScrollContainer";
 import type { PairedBlock, ToolUsePair } from "./pairToolBlocks";
 import type { ToolUseBlock as ToolUseBlockType, ToolResultBlock } from "../../api/types";
 import { getBlocksExpanded, subscribeBlocksExpanded } from "../../store/blocksState";
@@ -229,13 +224,11 @@ const CODE_PRE: CSSProperties = {
 function HighlightedJson({ value }: { value: string }) {
   const html = useMemo(() => hljs.highlight(value, { language: "json" }).value, [value]);
   return (
-    <OverlayScrollbarsComponent
+    <NativeScroll
       className="code-block-wrap"
-      options={SCROLLBAR_OPTIONS_X}
-      style={{ overflow: "hidden" }}
     >
       <pre dangerouslySetInnerHTML={{ __html: html }} style={CODE_PRE} />
-    </OverlayScrollbarsComponent>
+    </NativeScroll>
   );
 }
 
@@ -283,8 +276,7 @@ function DiffView({ filePath, oldStr, newStr }: { filePath?: string; oldStr?: st
           <span style={{ fontSize: "10px", color: "var(--text-tertiary)", letterSpacing: "0.03em" }}>{statsLine}</span>
         )}
       </div>
-      <OverlayScrollbarsComponent
-        options={SCROLLBAR_OPTIONS}
+      <NativeScroll
         style={{ maxHeight: "320px" }}
       >
         {removedLines.map((line, i) => (
@@ -299,7 +291,7 @@ function DiffView({ filePath, oldStr, newStr }: { filePath?: string; oldStr?: st
             <span style={{ color: "var(--text-primary)", padding: "0 8px 0 0", lineHeight: "1.6em", whiteSpace: "pre-wrap", wordBreak: "break-all", flex: 1 }}>{line}</span>
           </div>
         ))}
-      </OverlayScrollbarsComponent>
+      </NativeScroll>
     </div>
   );
 }
@@ -332,13 +324,12 @@ function FileContentView({ filePath, content }: { filePath?: string; content: st
         )}
         <span style={{ fontSize: "10px", color: "var(--text-tertiary)" }}>+{lines.length} lines</span>
       </div>
-      <OverlayScrollbarsComponent
+      <NativeScroll
         className="code-block-wrap"
-        options={SCROLLBAR_OPTIONS_BOTH}
         style={{ maxHeight: "320px" }}
       >
         <pre style={{ ...CODE_PRE, margin: 0, borderRadius: 0, border: "none" }}>{content}</pre>
-      </OverlayScrollbarsComponent>
+      </NativeScroll>
     </div>
   );
 }
@@ -463,23 +454,21 @@ function BashInOutView({ command, result, isError }: { command: string; result: 
       {command && (
         <div style={{ ...rowStyle, borderBottom: result ? "1px solid var(--border-subtle)" : "none" }}>
           <span style={labelStyle}>IN</span>
-          <OverlayScrollbarsComponent
-            options={SCROLLBAR_OPTIONS}
+          <NativeScroll
             style={{ flex: 1, maxHeight: "140px" }}
           >
             <pre style={preStyle()}>{command}</pre>
-          </OverlayScrollbarsComponent>
+          </NativeScroll>
         </div>
       )}
       {result && (
         <div style={rowStyle}>
           <span style={{ ...labelStyle, color: isError ? "var(--tool-error-text)" : "var(--text-tertiary)" }}>OUT</span>
-          <OverlayScrollbarsComponent
-            options={SCROLLBAR_OPTIONS}
+          <NativeScroll
             style={{ flex: 1, maxHeight: "140px" }}
           >
             <pre style={preStyle(isError)}>{truncated}</pre>
-          </OverlayScrollbarsComponent>
+          </NativeScroll>
         </div>
       )}
     </div>
@@ -644,9 +633,8 @@ function ToolItem({
                 >
                   Result
                 </div>
-                <OverlayScrollbarsComponent
+                <NativeScroll
                   className="code-block-wrap"
-                  options={SCROLLBAR_OPTIONS_BOTH}
                   style={{ maxHeight: "300px" }}
                 >
                   <pre
@@ -668,7 +656,7 @@ function ToolItem({
                       ? resultText.slice(0, RESULT_LIMIT) + "\n…"
                       : resultText}
                   </pre>
-                </OverlayScrollbarsComponent>
+                </NativeScroll>
               </>
             )}
           </div>
@@ -711,7 +699,7 @@ export function ThoughtChain({ blocks }: ThoughtChainProps) {
   const open = localOpen !== null ? localOpen : globalOpen;
   // Lazy-mount on first open, then keep the children in the DOM and toggle
   // visibility via CSS. The first expand still pays the mount cost (hljs +
-  // OverlayScrollbars instances per tool); subsequent collapses/expansions
+  // DOM nodes per tool); subsequent collapses/expansions
   // are near-instant because nothing remounts.
   const [hasOpened, setHasOpened] = useState(open);
   useEffect(() => { if (open && !hasOpened) setHasOpened(true); }, [open, hasOpened]);

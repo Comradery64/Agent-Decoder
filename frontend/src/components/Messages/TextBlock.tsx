@@ -3,8 +3,7 @@ import type { CSSProperties, ReactNode, ReactElement } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
-import { SCROLLBAR_OPTIONS_X } from "../ScrollContainer";
+import { NativeScroll } from "../ScrollContainer";
 import type { Components } from "react-markdown";
 import type { ClassAttributes, HTMLAttributes } from "react";
 import type { ExtraProps } from "react-markdown";
@@ -145,10 +144,7 @@ function CodeBlockWrapper({ children }: { children: ReactNode }) {
         {codeText && <CopyButton text={codeText} />}
       </div>
       {/* Code content */}
-      <OverlayScrollbarsComponent
-        options={SCROLLBAR_OPTIONS_X}
-        style={{ overflow: "hidden" }}
-      >
+      <NativeScroll>
         <pre
           style={{
             margin: 0,
@@ -163,7 +159,7 @@ function CodeBlockWrapper({ children }: { children: ReactNode }) {
         >
           {children}
         </pre>
-      </OverlayScrollbarsComponent>
+      </NativeScroll>
     </div>
   );
 }
@@ -177,12 +173,9 @@ const components: Components = {
     void node;
     return (
       <div className="table-wrap">
-        <OverlayScrollbarsComponent
-          options={SCROLLBAR_OPTIONS_X}
-          style={{ overflow: "hidden" }}
-        >
+        <NativeScroll>
           <table {...props}>{children}</table>
-        </OverlayScrollbarsComponent>
+        </NativeScroll>
       </div>
     );
   },

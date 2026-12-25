@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { formatMsgDate } from "../../utils/formatMsgDate";
+import { memo, useState } from "react";
 import type { Message, ImageBlock, TextBlock as TextBlockType } from "../../api/types";
 import { TextBlock } from "./TextBlock";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -110,18 +111,6 @@ function InlineImage({ block }: { block: ImageBlock }) {
 // ---------------------------------------------------------------------------
 // Hover action icons + helpers
 // ---------------------------------------------------------------------------
-
-function formatMsgDate(ts: string | null): string {
-  if (!ts) return "";
-  const d = new Date(ts);
-  return d.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
 
 function RefreshIcon() {
   return (
@@ -305,7 +294,9 @@ interface UserMessageProps {
   message: Message;
 }
 
-export function UserMessage({ message }: UserMessageProps) {
+export const UserMessage = memo(UserMessageView);
+
+function UserMessageView({ message }: UserMessageProps) {
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);

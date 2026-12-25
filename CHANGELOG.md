@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Quitting no longer hangs while a page is open or a scan is running.
 - The check for another process using a chat no longer waits seconds on `lsof`,
   which delayed sending a message.
+- Opening a chat draws about a screenful of turns first, uses plain scrollbars inside
+  messages, and a live change redraws only the messages it touched.
+- The dashboard re-reads only the recent chats that changed.
 - Search no longer reads every matching message to pick the newest 50.
 - Large responses are built off the event loop, so one huge chat can't stall the
   rest of the app, and a multi-GB WAL no longer delays startup.

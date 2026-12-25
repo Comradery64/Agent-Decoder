@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { formatMsgDate } from "../../utils/formatMsgDate";
+import { memo, useState } from "react";
 import type { Message } from "../../api/types";
 import { TextBlock } from "./TextBlock";
 import { ThoughtChain } from "./ThoughtChain";
@@ -50,18 +51,6 @@ export function formatModelName(model: string): string {
 // ---------------------------------------------------------------------------
 // Hover action icons
 // ---------------------------------------------------------------------------
-
-function formatMsgDate(ts: string | null): string {
-  if (!ts) return "";
-  const d = new Date(ts);
-  return d.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
 
 function CopyIcon() {
   return (
@@ -244,7 +233,14 @@ interface AssistantMessageProps {
   model: string | null;
 }
 
-export function AssistantMessage({ messages, model }: AssistantMessageProps) {
+// Grouping builds a new `messages` array on every update, so compare its items:
+// a live change should redraw the turn it touched, not the whole chat.
+export const AssistantMessage = memo(AssistantTurnView, (a, b) =>
+  a.model === b.model &&
+  a.messages.length === b.messages.length &&
+  a.messages.every((m, i) => m === b.messages[i]));
+
+function AssistantTurnView({ messages, model }: AssistantMessageProps) {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);

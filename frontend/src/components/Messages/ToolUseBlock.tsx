@@ -3,8 +3,7 @@ import type { ToolUseBlock as ToolUseBlockType, ToolResultBlock } from "../../ap
 import { TextBlock } from "./TextBlock";
 import { useAppStore } from "../../store";
 import hljs from "../../utils/hljs";
-import { ScrollContainer, SCROLLBAR_OPTIONS_X } from "../ScrollContainer";
-import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
+import { NativeScroll } from "../ScrollContainer";
 
 interface ToolUseBlockProps {
   toolUse: ToolUseBlockType;
@@ -21,10 +20,8 @@ function HighlightedJson({ value }: { value: string }) {
     [value]
   );
   return (
-    <OverlayScrollbarsComponent
+    <NativeScroll
       className="code-block-wrap"
-      options={SCROLLBAR_OPTIONS_X}
-      style={{ overflow: "hidden" }}
     >
       <pre
         // highlight.js HTML-encodes special chars, so this is XSS-safe
@@ -41,7 +38,7 @@ function HighlightedJson({ value }: { value: string }) {
           lineHeight: 1.5,
         }}
       />
-    </OverlayScrollbarsComponent>
+    </NativeScroll>
   );
 }
 
@@ -243,7 +240,7 @@ export function ToolUseBlock({ toolUse, toolResult }: ToolUseBlockProps) {
               />
             </div>
           ) : isLongResult ? (
-            <ScrollContainer
+            <NativeScroll
               style={{
                 maxHeight: "600px",
                 color: isError ? "var(--tool-error-text)" : "var(--text-primary)",
@@ -252,7 +249,7 @@ export function ToolUseBlock({ toolUse, toolResult }: ToolUseBlockProps) {
               }}
             >
               {renderResultContent(toolResult.content)}
-            </ScrollContainer>
+            </NativeScroll>
           ) : (
             <div
               style={{

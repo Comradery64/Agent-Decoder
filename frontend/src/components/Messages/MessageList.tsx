@@ -16,8 +16,8 @@ import { formatRelative } from "../../utils/formatRelative";
 import { LoadingAnimation } from "../ui/LoadingAnimation";
 
 // Initial and per-scroll-up history window sizes, in list items (turns).
-const HISTORY_WINDOW = 40;
-const HISTORY_BATCH = 40;
+const HISTORY_WINDOW = 12;
+const HISTORY_BATCH = 20;
 
 // ---------------------------------------------------------------------------
 // CommandBadge — shown for slash command records (/exit, /compact, etc.)

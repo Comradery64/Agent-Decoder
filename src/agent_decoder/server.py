@@ -1260,6 +1260,21 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     async def get_dashboard():
         return await _off_loop(_dashboard)
 
+    # Parsed messages of the chats on the dashboard. An open home page asks every
+    # few seconds, and re-parsing ten long chats each time took seconds of CPU.
+    _dash_messages: dict[str, tuple[tuple, list]] = {}
+
+    async def _dashboard_messages(db: Database, s: Session) -> list:
+        sig = (s.updated_at, s.message_count)
+        hit = _dash_messages.pop(s.id, None)
+        if hit is None or hit[0] != sig:
+            detail = await db.get_session_detail(s.id)
+            hit = (sig, detail.messages if detail else [])
+        _dash_messages[s.id] = hit
+        while len(_dash_messages) > 10:
+            _dash_messages.pop(next(iter(_dash_messages)), None)
+        return hit[1]
+
     async def _dashboard() -> dict:
         data_sources = _state["config"].get_active_data_sources()
         async with Database(db_path) as db:
@@ -1273,8 +1288,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             all_recent_prompts: list = []
             all_recent_msgs: list = []
             for s in recent:
-                detail = await db.get_session_detail(s.id)
-                session_msgs = detail.messages if detail else []
+                session_msgs = await _dashboard_messages(db, s)
                 models_used = list(
                     dict.fromkeys(
                         m.model

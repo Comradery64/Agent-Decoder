@@ -19,19 +19,22 @@ export const SCROLLBAR_OPTIONS: PartialOptions = {
   paddingAbsolute: true,
 };
 
-export const SCROLLBAR_OPTIONS_BOTH: PartialOptions = {
-  ...SCROLLBAR_OPTIONS,
-  overflow: { x: "scroll", y: "scroll" },
-};
-
-/** Horizontal-only scrolling for code blocks, tables, and similar.
- *  Module-level constant so prop reference is stable across re-renders —
- *  inline option objects cause OverlayScrollbars to detect "changed options"
- *  and re-initialize the instance on every parent render. */
-export const SCROLLBAR_OPTIONS_X: PartialOptions = {
-  ...SCROLLBAR_OPTIONS,
-  overflow: { x: "scroll", y: "hidden" },
-};
+/**
+ * Plain browser scrolling, for the many small scroll areas inside messages.
+ * Each OverlayScrollbars instance measures layout on every change around it; a
+ * chat holds hundreds of them, which dominated the cost of opening one.
+ */
+export function NativeScroll({ children, style, className }: {
+  children: React.ReactNode;
+  style?: React.CSSProperties;
+  className?: string;
+}) {
+  return (
+    <div className={["native-scroll", className].filter(Boolean).join(" ")} style={style}>
+      {children}
+    </div>
+  );
+}
 
 /**
  * Scroll container using OverlayScrollbars. Uses the library's
