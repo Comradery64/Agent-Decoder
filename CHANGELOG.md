@@ -9,8 +9,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 
 - Chats run by other agents are hidden from the sidebar, dashboard and search by
-  default: Codex threads, and Claude chats launched under an agent name. Coordinators
-  still show. "Hide agent chats" in Settings (`hide_agent_chats`) replaces
+  default: Codex threads, headless runs, Claude chats launched under an agent name, and
+  any chat another one started from a shell command. Coordinators still show. "Hide agent chats" in Settings (`hide_agent_chats`) replaces
   `show_codex_subagents`, and search has a button to include them.
 - The default port is now 7464 (RING on a phone keypad), was 4242.
 - Opening a chat from search or a link scrolls the sidebar to it.

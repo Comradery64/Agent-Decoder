@@ -1090,9 +1090,56 @@ class TestAgentChats:
         word = sample_messages[0].content_blocks[0].text.split()[0]
         assert await db.search(word, hide_agents=True)
 
-        assert await db.flag_claude_agents() == 1
-        assert await db.flag_claude_agents() == 0
+        assert await db.flag_agents() == 1
+        assert await db.flag_agents() == 0
         assert (await db.get_sessions())[0].is_subagent
         assert await db.get_sessions(hide_agents=True) == []
         assert await db.search(word)
         assert await db.search(word, hide_agents=True) == []
+
+    @pytest.mark.parametrize(
+        "seconds, title, expected",
+        [(4, "x", True), (300, "x", False), (4, "My-Coordinator", False)],
+    )
+    async def test_chat_started_from_another_chats_command(
+        self, db, sample_project, seconds, title, expected
+    ):
+        from datetime import timedelta
+
+        start = datetime(2026, 1, 1, 12, 0, 1, tzinfo=timezone.utc)
+        prompt = "You are a worker for ticket 7. Read the brief."
+
+        def chat(sid, at, title, block, role):
+            session = Session(
+                id=sid, project_id=sample_project.id, file_path=f"/none/{sid}",
+                title=title, started_at=at, updated_at=at, message_count=1,
+            )  # fmt: skip
+            message = Message(
+                id=f"m-{sid}", session_id=sid, role=role, timestamp=at,
+                content_blocks=[block],
+            )  # fmt: skip
+            return session, [message]
+
+        launch = ToolUseBlock(
+            id="t", name="Bash", input={"command": f"tmux new -d 'claude \"{prompt}\"'"}
+        )
+        parent = chat("parent", start, "Mine", launch, "assistant")
+        child = chat(
+            "child", start + timedelta(seconds=seconds), title,
+            TextBlock(text=prompt), "user",
+        )  # fmt: skip
+        await db.upsert_project(sample_project)
+        for session, messages in (parent, child):
+            await db.upsert_session(session)
+            await db.upsert_messages(messages)
+            await db.flag_if_launched(session, messages)
+        await db.upsert_session(child[0])  # a later re-read keeps the mark
+        flags = {s.id: s.is_subagent for s in await db.get_sessions()}
+        assert flags == {"parent": False, "child": expected}
+
+    async def test_existing_chats_get_the_same_check(self, db, sample_project):
+        await self.test_chat_started_from_another_chats_command(
+            db, sample_project, 4, "x", True
+        )
+        await db.execute("UPDATE sessions SET is_subagent = 0")
+        assert await db.flag_agents() == 1

@@ -121,8 +121,9 @@ class Session(BaseModel):
     is_worktree: bool = False
     is_fork: bool = False
     # Run by another agent rather than the user: a Codex thread spawned by one
-    # (session_meta.source.subagent), or a Claude chat launched under an agent
-    # name (see parser.is_agent_name).
+    # (see parser.is_agent_thread), a Claude chat that ran headless or was
+    # launched under an agent name (parser.launched_as_agent), or any chat
+    # another one started from a shell command (Database.flag_if_launched).
     is_subagent: bool = False
     permission_mode: Optional[str] = None
     provider: str = "claude"

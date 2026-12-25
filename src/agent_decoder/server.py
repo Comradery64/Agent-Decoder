@@ -626,6 +626,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                     await db.upsert_project(project)
                     await db.upsert_session(session, file_mtime=current_mtime)
                     await db.upsert_messages(messages)
+                    await db.flag_if_launched(session, messages)
                     _remember_mtime(session_path, adapter.name, current_mtime)
                     changed += 1
                     await asyncio.sleep(0)
@@ -681,6 +682,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             await db.upsert_project(project)
             await db.upsert_session(session, file_mtime=current_mtime)
             await db.upsert_messages(messages)
+            await db.flag_if_launched(session, messages)
             _remember_mtime(session_path, adapter.name, current_mtime)
         except Exception as exc:
             print(f"Warning: skipping {session_path}: {exc}")
@@ -751,7 +753,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
 
         async def _flag_agents() -> None:
             async with Database(db_path) as db:
-                if await db.flag_claude_agents():
+                if await db.flag_agents():
                     _bus.publish({"type": "refresh"})
 
         _state["flag_task"] = asyncio.create_task(_flag_agents())

@@ -57,27 +57,78 @@ _WRAPPED_RE = re.compile(r"<([a-z][a-z0-9_-]*)(?:\s[^<>]*)?>[\s\S]*?</\1(?:\s[^<
 _STRAY_TAG_RE = re.compile(r"</?(?:pasted_content|image)\b[^<>]*>")
 
 
+COORDINATOR = re.compile(r"coordinator|orchestrator", re.I)
+
+
 def is_agent_name(name: str | None) -> bool:
     """Whether a chat launched under *name* belongs to an agent, not the user.
 
     Launchers name each agent up front ("api-worker-07"). The user talks to the
     coordinators, and names with spaces are titles Claude Code made up itself.
     """
-    return bool(name) and not re.search(r"\s|coordinator|orchestrator", name, re.I)
+    return bool(name) and not re.search(r"\s", name) and not COORDINATOR.search(name)
+
+
+def is_agent_thread(meta: dict) -> bool:
+    """Whether a Codex ``session_meta`` payload describes a thread started by
+    another agent or a script."""
+    source = meta.get("source")
+    return (isinstance(source, dict) and "subagent" in source) or meta.get(
+        "originator"
+    ) in ("codex_exec", "Claude Code")
 
 
 def launched_as_agent(path: Path) -> bool:
-    """Whether the chat file at *path* was named as an agent before its first
+    """What parsing the chat file at *path* would say about ``is_subagent``,
+    from its first lines alone: a Codex thread started by another agent, or a
+    Claude chat that ran headless or was named as an agent before its first
     message. (Renaming a chat writes the same record, but later.)"""
     with path.open("rb") as fh:
         for line in fh:
             if b'"type":"user"' in line or b'"type":"assistant"' in line:
-                return False
-            if b'"type":"agent-name"' in line:
-                try:
-                    return is_agent_name(json.loads(line).get("agentName"))
-                except json.JSONDecodeError:
-                    return False
+                return b'"entrypoint":"sdk-cli"' in line
+            try:
+                if b'"type":"agent-name"' in line:
+                    if is_agent_name(json.loads(line).get("agentName")):
+                        return True
+                elif b'"session_meta"' in line:
+                    return is_agent_thread(json.loads(line).get("payload") or {})
+            except json.JSONDecodeError:
+                pass
+    return False
+
+
+# Enough words to tell one prompt from another.
+_OPENING_WORDS = 8
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def opening_words(messages: list[Message]) -> tuple[list[str], datetime] | None:
+    """The first words the chat was asked, and when; None if too few."""
+    for m in messages:
+        if m.role != "user" or m.is_meta or m.is_sidechain or not m.timestamp:
+            continue
+        text = " ".join(b.text for b in m.content_blocks if b.type == "text").strip()
+        if not text or text.startswith("<"):
+            continue
+        words = _words(text)[:_OPENING_WORDS]
+        return (words, m.timestamp) if len(words) == _OPENING_WORDS else None
+    return None
+
+
+def runs_command_with(message: Message, words: list[str]) -> bool:
+    """Whether *message* runs a shell command containing *words* in a row."""
+    wanted = f" {' '.join(words)} "
+    for b in message.content_blocks:
+        if b.type == "tool_use":
+            command = b.input.get("command") or b.input.get("cmd") or ""
+            if isinstance(command, list):
+                command = " ".join(map(str, command))
+            if wanted in f" {' '.join(_words(str(command)))} ":
+                return True
     return False
 
 
@@ -334,6 +385,8 @@ def parse_session(path: Path) -> tuple[Session, list[Message]]:
                     source_tool_assistant_uuid=source_tool_uuid,
                 )
 
+            if not messages and record.get("entrypoint") == "sdk-cli":
+                session.is_subagent = True  # headless: a script or agent ran it
             messages.append(msg)
 
             # Track session timestamps

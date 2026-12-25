@@ -36,13 +36,19 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
 import aiosqlite
 
-from .parser import _infer_title_from_messages, launched_as_agent
+from .parser import (
+    COORDINATOR,
+    _infer_title_from_messages,
+    launched_as_agent,
+    opening_words,
+    runs_command_with,
+)
 from .query_parser import filter_sql, parse_query
 from .models import (
     ContentBlock,
@@ -704,41 +710,89 @@ class Database:
         await self._conn.commit()
         return len(rows)
 
-    async def flag_claude_agents(self) -> int:
-        """One-shot: mark already-indexed Claude chats that agents ran.
+    async def flag_agents(self) -> int:
+        """One-shot: mark already-indexed chats that agents ran.
 
         Reads only the head of each file, and nothing is locked meanwhile.
         """
         assert self._conn is not None
         async with self._conn.execute(
-            "SELECT 1 FROM _meta WHERE key = 'claude_agents_v1'"
+            "SELECT 1 FROM _meta WHERE key = 'agents_v2'"
         ) as cursor:
             if await cursor.fetchone():
                 return 0
         async with self._conn.execute(
-            "SELECT id, file_path FROM sessions WHERE provider = 'claude'"
+            "SELECT id, file_path, title FROM sessions WHERE is_subagent = 0"
         ) as cursor:
             rows = await cursor.fetchall()
 
-        def find() -> list[tuple[str]]:
-            found = []
-            for sid, file_path in rows:
+        def find() -> set[str]:
+            found = set()
+            for sid, file_path, _ in rows:
                 try:
                     if launched_as_agent(Path(file_path)):
-                        found.append((sid,))
+                        found.add(sid)
                 except OSError:
                     pass  # the file is gone
             return found
 
         agents = await asyncio.to_thread(find)
+        for sid, _, title in rows:
+            if sid in agents:
+                continue
+            async with self._conn.execute(
+                "SELECT * FROM messages WHERE session_id = ? "
+                "ORDER BY timestamp LIMIT 8",
+                (sid,),
+            ) as cursor:
+                opening = [_row_to_message(r) for r in await cursor.fetchall()]
+            if await self._was_launched(sid, title, opening):
+                agents.add(sid)
         await self._conn.executemany(
-            "UPDATE sessions SET is_subagent = 1 WHERE id = ?", agents
+            "UPDATE sessions SET is_subagent = 1 WHERE id = ?",
+            [(sid,) for sid in agents],
         )
         await self._conn.execute(
-            "INSERT OR REPLACE INTO _meta (key, value) VALUES ('claude_agents_v1', '1')"
+            "INSERT OR REPLACE INTO _meta (key, value) VALUES ('agents_v2', '1')"
         )
         await self._conn.commit()
         return len(agents)
+
+    async def flag_if_launched(self, session: Session, messages: list[Message]) -> None:
+        """Mark a just-started chat as an agent's if another chat launched it."""
+        assert self._conn is not None
+        if session.is_subagent or len(messages) > 20:
+            return
+        if await self._was_launched(session.id, session.title, messages):
+            await self._conn.execute(
+                "UPDATE sessions SET is_subagent = 1 WHERE id = ?", (session.id,)
+            )
+            await self._conn.commit()
+
+    async def _was_launched(
+        self, session_id: str, title: str | None, messages: list[Message]
+    ) -> bool:
+        """Whether another chat ran a shell command with this chat's opening
+        words in the half minute before it began. Nothing in the files links the
+        two; a slower match is usually the user pasting a prompt they were given.
+        """
+        assert self._conn is not None
+        opening = opening_words(messages)
+        if opening is None or (title and COORDINATOR.search(title)):
+            return False
+        words, at = opening
+        since = _dt_to_str(at - timedelta(seconds=30))
+        until = _dt_to_str(at + timedelta(seconds=5))
+        # CROSS JOIN keeps this order: the few chats active then, then an index
+        # lookup of what each did.
+        async with self._conn.execute(
+            "SELECT m.* FROM sessions s CROSS JOIN messages m ON m.session_id = s.id "
+            "WHERE s.id != ? AND s.started_at <= ? AND s.updated_at >= ? "
+            "AND m.timestamp BETWEEN ? AND ? AND m.role = 'assistant'",
+            (session_id, until, since, since, until),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return any(runs_command_with(_row_to_message(r), words) for r in rows)
 
     async def reset_truncated_titles(self) -> int:
         """One-shot: clear file_mtime for all sessions so titles get re-parsed.
@@ -929,7 +983,10 @@ class Database:
                 (id, project_id, file_path, title, model, started_at, updated_at,
                  message_count, user_message_count, cwd, git_branch, is_worktree,
                  is_fork, is_subagent, permission_mode, provider, file_mtime)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    -- once known to be an agent's (flag_if_launched), it stays so
+                    MAX(?, COALESCE((SELECT is_subagent FROM sessions WHERE id = ?), 0)),
+                    ?, ?, ?)
             """,
             (
                 session.id,
@@ -946,6 +1003,7 @@ class Database:
                 1 if session.is_worktree else 0,
                 1 if session.is_fork else 0,
                 1 if session.is_subagent else 0,
+                session.id,
                 session.permission_mode,
                 session.provider,
                 file_mtime,

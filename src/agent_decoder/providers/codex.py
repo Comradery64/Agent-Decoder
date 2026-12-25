@@ -35,7 +35,7 @@ from ..models import (
     ToolResultBlock,
     ToolUseBlock,
 )
-from ..parser import _infer_title_from_messages
+from ..parser import _infer_title_from_messages, is_agent_thread
 from .base import ProviderAdapter, ProviderCaps
 
 # Placeholder text emitted for encrypted reasoning blocks.
@@ -280,8 +280,7 @@ class CodexAdapter(ProviderAdapter):
                     session_id = payload.get("id")
                     cwd = payload.get("cwd")
                     git_branch = (payload.get("git") or {}).get("branch")
-                    source = payload.get("source")
-                    is_subagent = isinstance(source, dict) and "subagent" in source
+                    is_subagent = is_agent_thread(payload)
                     meta_ts_str = payload.get("timestamp", "")
                     if meta_ts_str:
                         try:

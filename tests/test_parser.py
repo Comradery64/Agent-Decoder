@@ -358,3 +358,11 @@ class TestAgentChats:
         session, _ = parse_session(path)
         assert session.is_subagent is expected
         assert launched_as_agent(path) is expected
+
+    def test_headless_run_is_an_agents(self, tmp_path):
+        from agent_decoder.parser import launched_as_agent, parse_session
+
+        path = tmp_path / "11111111-1111-1111-1111-111111111111.jsonl"
+        path.write_text(self.USER.replace("{", '{"entrypoint":"sdk-cli",', 1))
+        assert parse_session(path)[0].is_subagent
+        assert launched_as_agent(path)
