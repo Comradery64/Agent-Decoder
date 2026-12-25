@@ -591,7 +591,7 @@ export default function Sidebar() {
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
 
   const showParentFolder = useAppStore((s) => s.showParentFolder);
-  const showCodexSubagents = useAppStore((s) => s.showCodexSubagents);
+  const hideAgentChats = useAppStore((s) => s.hideAgentChats);
 
   const showFlat = sessionSortOrder !== "alpha";
 
@@ -724,7 +724,10 @@ export default function Sidebar() {
       });
   }, [selectedSessionIds, clearSelection, exitSelectionMode]);
 
+  // The last chat brought into view, so later list updates don't scroll again.
+  const revealedRef = useRef<string | null>(null);
   const handleSelectSession = (session: Session) => {
+    revealedRef.current = session.id; // clicked here, so already in view
     selectProject(session.project_id);
     setFileExplorerRoot(session.cwd);
     navigateTo(`/chat/${session.id}`);
@@ -886,7 +889,7 @@ export default function Sidebar() {
   const sortedFlatSessions = useMemo(() => {
     const filtered = flatSessions.filter((s) =>
       (showArchive ? archived.has(s.id) : !archived.has(s.id)) &&
-      (showCodexSubagents || !s.is_subagent)
+      (!hideAgentChats || !s.is_subagent || s.id === selectedSessionId)
     );
     if (sessionSortOrder === "recent") {
       filtered.sort((a, b) =>
@@ -898,7 +901,7 @@ export default function Sidebar() {
       );
     }
     return filtered;
-  }, [flatSessions, sessionSortOrder, showArchive, archived, showCodexSubagents]);
+  }, [flatSessions, sessionSortOrder, showArchive, archived, hideAgentChats, selectedSessionId]);
 
   // Rendered row count, reset when the sort or archive view changes.
   const listKey = `${sessionSortOrder}|${showArchive}`;
@@ -920,6 +923,40 @@ export default function Sidebar() {
     io.observe(el);
     return () => io.disconnect();
   }, [listKey, flatCount, renderedFlatSessions]);
+
+  // Bring a chat opened from elsewhere (search, a link) into view. Waits for its
+  // row: the list may still be loading, end above it, or have its folder closed.
+  const [groupRows, setGroupRows] = useState(0);
+  const onGroupRowsShown = useCallback(() => setGroupRows((n) => n + 1), []);
+  useEffect(() => {
+    const id = selectedSessionId;
+    if (!id) { revealedRef.current = null; return; }
+    if (revealedRef.current === id || sidebarCollapsed || sidebarMode !== "chat") return;
+    const session = flatSessions.find((s) => s.id === id);
+    if (!session) return;
+    if (showArchive !== archived.has(id)) {
+      if (showArchive) setShowArchive(false);
+      return;
+    }
+    if (showFlat || showArchive) {
+      const index = sortedFlatSessions.findIndex((s) => s.id === id);
+      if (index >= flatCount) {
+        setFlatLimit({ key: listKey, n: index + FLAT_BATCH });
+        return;
+      }
+    } else if (!expandedProjects.has(session.project_id)) {
+      setExpandedProjects((prev) => new Set(prev).add(session.project_id));
+      return;
+    }
+    const list = sessionListRef.current?.getElement() as HTMLElement | null | undefined;
+    const row = list?.querySelector(`[data-session-id="${CSS.escape(id)}"]`);
+    if (!list || !row) return;
+    revealedRef.current = id;
+    const box = list.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    if (top < box.top || bottom > box.bottom) row.scrollIntoView({ block: "center" });
+  }, [selectedSessionId, sidebarCollapsed, sidebarMode, flatSessions, showArchive, archived, showFlat,
+    sortedFlatSessions, flatCount, listKey, expandedProjects, renderedFlatSessions, groupRows, flatLoading, loading]);
 
   // Issue #12 — poll busy snapshots for sessions visible in the flat list
   // (recents / archive) and the starred section. Project groups poll their
@@ -1146,6 +1183,7 @@ export default function Sidebar() {
                       isExpanded={expandedProjects.has(project.id)}
                       onToggle={() => toggleProject(project.id)}
                       archivedIds={archived.ids}
+                      onRowsShown={onGroupRowsShown}
                     />
                   ))}
                   {sortedProjects.length === 0 && (

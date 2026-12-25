@@ -40,7 +40,7 @@ export default function SettingsModal() {
   const showParentFolder = useAppStore((s) => s.showParentFolder);
   const setShowParentFolder = useAppStore((s) => s.setShowParentFolder);
   const setShowProviderTag = useAppStore((s) => s.setShowProviderTag);
-  const setShowCodexSubagents = useAppStore((s) => s.setShowCodexSubagents);
+  const setHideAgentChats = useAppStore((s) => s.setHideAgentChats);
   // Seed from the boot-time config fetch (warmed by App.tsx for theme). If the
   // cache hasn't populated yet — e.g. opened before the boot fetch resolved —
   // fall back to the deduped fetcher so we don't fire a second call.
@@ -261,12 +261,12 @@ export default function SettingsModal() {
                       }}
                     />
                     <ToggleRow
-                      label="Show Codex subagent sessions"
-                      hint="Lists agents spawned by a Codex chat as their own sessions"
-                      checked={config?.show_codex_subagents ?? false}
+                      label="Hide agent chats"
+                      hint="Leaves out Claude and Codex chats run by other agents. Coordinators still show."
+                      checked={config?.hide_agent_chats ?? true}
                       onChange={(v) => {
-                        setShowCodexSubagents(v);
-                        if (config) save({ ...config, show_codex_subagents: v });
+                        setHideAgentChats(v);
+                        if (config) save({ ...config, hide_agent_chats: v });
                       }}
                     />
                   </>

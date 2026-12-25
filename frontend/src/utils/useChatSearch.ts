@@ -19,7 +19,10 @@ export function useChatSearch(query: string, onNavigate?: () => void) {
   const [hasMore, setHasMore] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const archived = useArchivedSet();
-  const debouncedQuery = useDebounce(query, 300);
+  const debouncedQuery = useDebounce(query, 120);
+  const hideAgentChats = useAppStore((s) => s.hideAgentChats);
+  const [withAgents, setWithAgents] = useState(false);
+  const agents = withAgents || !hideAgentChats;
 
   useEffect(() => {
     setExpanded({});
@@ -32,7 +35,7 @@ export function useChatSearch(query: string, onNavigate?: () => void) {
     let cancelled = false;
     setLoading(true);
     api
-      .searchChats(debouncedQuery, PAGE_SIZE)
+      .searchChats(debouncedQuery, agents, PAGE_SIZE)
       .catch(() => [] as SearchHit[])
       .then((data) => {
         if (cancelled) return;
@@ -42,20 +45,20 @@ export function useChatSearch(query: string, onNavigate?: () => void) {
         setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [debouncedQuery]);
+  }, [debouncedQuery, agents]);
 
   const loadMore = useCallback(() => {
     if (loadingMore) return;
     setLoadingMore(true);
     api
-      .searchChats(debouncedQuery, PAGE_SIZE, chats.length)
+      .searchChats(debouncedQuery, agents, PAGE_SIZE, chats.length)
       .then((data) => {
         setChats((prev) => [...prev, ...data]);
         setHasMore(data.length === PAGE_SIZE);
       })
       .catch(() => setHasMore(false))
       .finally(() => setLoadingMore(false));
-  }, [debouncedQuery, chats.length, loadingMore]);
+  }, [debouncedQuery, agents, chats.length, loadingMore]);
 
   const expand = useCallback((hit: SearchHit) => {
     api
@@ -97,6 +100,8 @@ export function useChatSearch(query: string, onNavigate?: () => void) {
 
   return {
     results, expanded, archived, loading, loadingMore, hasMore, activeIndex,
+    /** Set while agent chats are left out: searches them too. */
+    includeAgents: agents ? undefined : () => setWithAgents(true),
     setActiveIndex, loadMore, expand, select, handleKey,
     // The debounce hasn't caught up yet: "no results" would be premature.
     pending: loading || query !== debouncedQuery,

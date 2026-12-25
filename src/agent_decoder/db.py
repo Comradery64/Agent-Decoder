@@ -42,7 +42,7 @@ from typing import Optional
 
 import aiosqlite
 
-from .parser import _infer_title_from_messages
+from .parser import _infer_title_from_messages, launched_as_agent
 from .query_parser import filter_sql, parse_query
 from .models import (
     ContentBlock,
@@ -704,6 +704,42 @@ class Database:
         await self._conn.commit()
         return len(rows)
 
+    async def flag_claude_agents(self) -> int:
+        """One-shot: mark already-indexed Claude chats that agents ran.
+
+        Reads only the head of each file, and nothing is locked meanwhile.
+        """
+        assert self._conn is not None
+        async with self._conn.execute(
+            "SELECT 1 FROM _meta WHERE key = 'claude_agents_v1'"
+        ) as cursor:
+            if await cursor.fetchone():
+                return 0
+        async with self._conn.execute(
+            "SELECT id, file_path FROM sessions WHERE provider = 'claude'"
+        ) as cursor:
+            rows = await cursor.fetchall()
+
+        def find() -> list[tuple[str]]:
+            found = []
+            for sid, file_path in rows:
+                try:
+                    if launched_as_agent(Path(file_path)):
+                        found.append((sid,))
+                except OSError:
+                    pass  # the file is gone
+            return found
+
+        agents = await asyncio.to_thread(find)
+        await self._conn.executemany(
+            "UPDATE sessions SET is_subagent = 1 WHERE id = ?", agents
+        )
+        await self._conn.execute(
+            "INSERT OR REPLACE INTO _meta (key, value) VALUES ('claude_agents_v1', '1')"
+        )
+        await self._conn.commit()
+        return len(agents)
+
     async def reset_truncated_titles(self) -> int:
         """One-shot: clear file_mtime for all sessions so titles get re-parsed.
 
@@ -940,6 +976,7 @@ class Database:
         data_sources: Optional[list[str]] = None,
         session_ids: Optional[list[str]] = None,
         limit: Optional[int] = None,
+        hide_agents: bool = False,
     ) -> list[Session]:
         assert self._conn is not None
         _lmr = (
@@ -957,6 +994,8 @@ class Database:
                 f"s.project_id IN (SELECT id FROM projects WHERE data_source IN ({placeholders}))"
             )
             params.extend(data_sources)
+        if hide_agents:
+            conditions.append("s.is_subagent = 0")
         if session_ids is not None:
             conditions.append(f"s.id IN ({','.join('?' * len(session_ids))})")
             params.extend(session_ids)
@@ -1889,9 +1928,11 @@ class Database:
         limit: int = 50,
         offset: int = 0,
         by_session: bool = False,
+        hide_agents: bool = False,
     ) -> list[SearchHit]:
         """Newest matches first; with ``by_session``, one hit per chat (its
-        newest match) carrying how many messages matched."""
+        newest match) carrying how many messages matched. ``hide_agents`` leaves
+        out chats run by other agents."""
         assert self._conn is not None
         # With MAX(), SQLite takes the other columns from the newest row.
         ts_col = "MAX({0}) AS timestamp, COUNT(*)" if by_session else "{0}, 1"
@@ -1925,6 +1966,8 @@ class Database:
             ts="e.timestamp",
         )
         proj_clause = " AND s.project_id = ?" if project_id is not None else ""
+        if hide_agents:
+            proj_clause += " AND s.is_subagent = 0"
         proj_params: list = [project_id] if project_id is not None else []
 
         # SQLite's planner doesn't pick this index by itself, and without it a

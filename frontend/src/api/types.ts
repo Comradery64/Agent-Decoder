@@ -221,7 +221,7 @@ export interface AppConfig {
   host: string;
   edit_enabled: boolean;
   show_provider_tag: boolean;
-  show_codex_subagents: boolean;
+  hide_agent_chats: boolean;
   claude_default_permission_mode: PermissionMode;
   chat_send_shortcut: ChatSendShortcut;
   native_pty_font_family: NativePtyFontFamily;

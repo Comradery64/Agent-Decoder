@@ -12,9 +12,10 @@ interface ProjectGroupProps {
   isExpanded: boolean;
   onToggle: () => void;
   archivedIds: Set<string>;
+  onRowsShown?: () => void;
 }
 
-export function ProjectGroup({ project, displayName, isExpanded, onToggle, archivedIds }: ProjectGroupProps) {
+export function ProjectGroup({ project, displayName, isExpanded, onToggle, archivedIds, onRowsShown }: ProjectGroupProps) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,10 +24,10 @@ export function ProjectGroup({ project, displayName, isExpanded, onToggle, archi
   const selectSession = useAppStore((s) => s.selectSession);
   const selectProject = useAppStore((s) => s.selectProject);
   const sessionSortOrder = useAppStore((s) => s.sessionSortOrder);
-  const showCodexSubagents = useAppStore((s) => s.showCodexSubagents);
+  const hideAgentChats = useAppStore((s) => s.hideAgentChats);
 
   const sortedSessions = useMemo(() => {
-    const copy = sessions.filter((s) => !archivedIds.has(s.id) && (showCodexSubagents || !s.is_subagent));
+    const copy = sessions.filter((s) => !archivedIds.has(s.id) && (!hideAgentChats || !s.is_subagent || s.id === selectedSessionId));
     if (sessionSortOrder === "recent") {
       copy.sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
     } else if (sessionSortOrder === "oldest") {
@@ -35,7 +36,7 @@ export function ProjectGroup({ project, displayName, isExpanded, onToggle, archi
       copy.sort((a, b) => (a.title ?? "Untitled").localeCompare(b.title ?? "Untitled"));
     }
     return copy;
-  }, [sessions, sessionSortOrder, archivedIds, showCodexSubagents]);
+  }, [sessions, sessionSortOrder, archivedIds, hideAgentChats, selectedSessionId]);
 
   useEffect(() => {
     if (!isExpanded) return;
@@ -58,6 +59,8 @@ export function ProjectGroup({ project, displayName, isExpanded, onToggle, archi
       cancelled = true;
     };
   }, [isExpanded, project.id]);
+
+  useEffect(() => { if (sortedSessions.length > 0) onRowsShown?.(); }, [sortedSessions, onRowsShown]);
 
   // Optimistic delete — drop removed rows immediately so the grouped view
   // matches the flat list's instant feedback (server reconciles via "refresh").

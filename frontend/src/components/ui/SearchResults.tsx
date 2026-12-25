@@ -45,8 +45,17 @@ export function SearchResults({ query, search, maxHeight }: {
 
   if (query.length === 0) return null;
   if (query.length < 2) return <div style={noteStyle}>Type at least 2 characters…</div>;
+  const agentsButton = search.includeAgents && (
+    <button
+      type="button"
+      onClick={search.includeAgents}
+      style={{ ...linkButtonStyle, display: "block", width: "100%", padding: "10px 16px", cursor: "pointer" }}
+    >
+      Search agent chats too
+    </button>
+  );
   if (results.length === 0) {
-    return search.pending ? null : <div style={noteStyle}>No results for "{query}"</div>;
+    return search.pending ? null : <div style={noteStyle}>No results for "{query}"{agentsButton}</div>;
   }
 
   return (
@@ -142,6 +151,7 @@ export function SearchResults({ query, search, maxHeight }: {
           {search.loadingMore ? "Loading…" : "Load more"}
         </button>
       )}
+      {agentsButton}
     </ScrollContainer>
   );
 }

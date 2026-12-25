@@ -332,3 +332,29 @@ def test_title_skips_wrapper_tags(text, title):
     from agent_decoder.parser import _title_from_text
 
     assert _title_from_text(text) == title
+
+
+class TestAgentChats:
+    USER = '{"type":"user","uuid":"u1","message":{"role":"user","content":"hi"}}\n'
+
+    @pytest.mark.parametrize(
+        "name, named_first, expected",
+        [
+            ("api-worker-07", True, True),
+            ("api-worker-07", False, False),  # the user renamed their own chat
+            ("API-Coordinator", True, False),
+            ("x-sonnet-orchestrator", True, False),
+            ("Documentation handoff status", True, False),  # an automatic title
+        ],
+    )
+    def test_named_before_the_first_message(
+        self, tmp_path, name, named_first, expected
+    ):
+        from agent_decoder.parser import launched_as_agent, parse_session
+
+        named = f'{{"type":"agent-name","agentName":"{name}","sessionId":"s"}}\n'
+        path = tmp_path / "11111111-1111-1111-1111-111111111111.jsonl"
+        path.write_text(named + self.USER if named_first else self.USER + named)
+        session, _ = parse_session(path)
+        assert session.is_subagent is expected
+        assert launched_as_agent(path) is expected

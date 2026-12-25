@@ -89,7 +89,7 @@ export default function App() {
       .then((cfg) => {
         applyTheme(cfg.theme);
         useAppStore.getState().setShowProviderTag(cfg.show_provider_tag ?? false);
-        useAppStore.getState().setShowCodexSubagents(cfg.show_codex_subagents ?? false);
+        useAppStore.getState().setHideAgentChats(cfg.hide_agent_chats ?? true);
       })
       .catch(() => {});
     // Stash host info in the store so SessionItem etc. can gate host-side

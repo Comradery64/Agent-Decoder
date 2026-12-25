@@ -749,6 +749,12 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                     print(f"Warning: building the search index failed: {exc}")
                 await do_scan(db)
 
+        async def _flag_agents() -> None:
+            async with Database(db_path) as db:
+                if await db.flag_claude_agents():
+                    _bus.publish({"type": "refresh"})
+
+        _state["flag_task"] = asyncio.create_task(_flag_agents())
         _state["watch_task"] = asyncio.create_task(
             watch_paths(_all_scan_roots(), _watch_queue)
         )
@@ -1151,7 +1157,11 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         newest *limit* (their first paint)."""
         data_sources = _state["config"].get_active_data_sources()
         return await _session_list(
-            data_sources=data_sources, session_ids=ids, limit=limit
+            data_sources=data_sources,
+            session_ids=ids,
+            limit=limit,
+            # The full list keeps them: the open chat may be one.
+            hide_agents=limit is not None and _state["config"].hide_agent_chats,
         )
 
     def _pending_session_placeholder(session_id: str, pending: _PendingSession):
@@ -1266,6 +1276,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         limit: int = Query(50, ge=1, le=200),
         offset: int = Query(0, ge=0),
         by_session: bool = Query(False),
+        agents: bool = Query(True, description="Include chats run by other agents"),
     ):
         async with Database(db_path) as db:
             return await db.search(
@@ -1274,6 +1285,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                 limit=limit,
                 offset=offset,
                 by_session=by_session,
+                hide_agents=not agents,
             )
 
     @app.get("/api/stats")
@@ -1306,7 +1318,11 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         data_sources = _state["config"].get_active_data_sources()
         async with Database(db_path) as db:
             projects = await db.get_projects(data_sources)
-            recent = await db.get_sessions(data_sources=data_sources, limit=10)
+            recent = await db.get_sessions(
+                data_sources=data_sources,
+                limit=10,
+                hide_agents=_state["config"].hide_agent_chats,
+            )
             stats = await db.get_stats()
 
             recent_data: list[dict] = []

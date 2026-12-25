@@ -1075,3 +1075,24 @@ class TestFtsRowidMap:
         ) as cur:
             plan = " ".join(str(r["detail"]) for r in await cur.fetchall())
         assert "idx_fts_map_session" in plan
+
+
+class TestAgentChats:
+    async def test_flagged_once_and_hidden_on_request(
+        self, db, sample_project, sample_session, sample_messages, tmp_path
+    ):
+        path = tmp_path / "agent.jsonl"
+        path.write_text('{"type":"agent-name","agentName":"worker-1"}\n')
+        sample_session.file_path = str(path)
+        await db.upsert_project(sample_project)
+        await db.upsert_session(sample_session)
+        await db.upsert_messages(sample_messages)
+        word = sample_messages[0].content_blocks[0].text.split()[0]
+        assert await db.search(word, hide_agents=True)
+
+        assert await db.flag_claude_agents() == 1
+        assert await db.flag_claude_agents() == 0
+        assert (await db.get_sessions())[0].is_subagent
+        assert await db.get_sessions(hide_agents=True) == []
+        assert await db.search(word)
+        assert await db.search(word, hide_agents=True) == []

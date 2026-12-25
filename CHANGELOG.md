@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- Chats run by other agents are hidden from the sidebar, dashboard and search by
+  default: Codex threads, and Claude chats launched under an agent name. Coordinators
+  still show. "Hide agent chats" in Settings (`hide_agent_chats`) replaces
+  `show_codex_subagents`, and search has a button to include them.
+- The default port is now 7464 (RING on a phone keypad), was 4242.
+- Opening a chat from search or a link scrolls the sidebar to it.
+- Search starts 120 ms after typing stops, was 300 ms.
 - Search shows each chat once, with its newest match and a button for the rest
   (`by_session` on `GET /api/search`). Previews no longer show raw Markdown.
 - Runs cards show the chat's title, folder and a plain-language status. Filters and
@@ -17,6 +24,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- A slow or unreachable Google Fonts no longer keeps the page blank.
 - The sixth open tab no longer hangs forever: all tabs share one live-update
   connection instead of each holding one of the browser's six.
 - Editing or deleting a message no longer empties the edited chat in the app. The

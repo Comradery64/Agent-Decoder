@@ -379,6 +379,7 @@ function SessionItemRow({ session, isActive, onClick, runnerStatus, onToggleSele
   return (
     <>
       <div
+        data-session-id={session.id}
         className={`hover-actions-parent sidebar-session-item${isActive && !selectionMode ? " sidebar-session-item--active" : ""}`}
         onMouseEnter={() => { setHovered(true); prefetch(session.id, api.getSession); }}
         onMouseLeave={() => setHovered(false)}

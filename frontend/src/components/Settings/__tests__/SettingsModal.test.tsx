@@ -14,7 +14,7 @@ const baseConfig: AppConfig = {
   host: "127.0.0.1",
   edit_enabled: true,
   show_provider_tag: false,
-  show_codex_subagents: false,
+  hide_agent_chats: true,
   claude_default_permission_mode: "default",
   chat_send_shortcut: "enter",
   native_pty_font_family: "monaspace-argon",

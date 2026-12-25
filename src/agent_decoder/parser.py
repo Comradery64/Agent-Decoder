@@ -57,6 +57,30 @@ _WRAPPED_RE = re.compile(r"<([a-z][a-z0-9_-]*)(?:\s[^<>]*)?>[\s\S]*?</\1(?:\s[^<
 _STRAY_TAG_RE = re.compile(r"</?(?:pasted_content|image)\b[^<>]*>")
 
 
+def is_agent_name(name: str | None) -> bool:
+    """Whether a chat launched under *name* belongs to an agent, not the user.
+
+    Launchers name each agent up front ("api-worker-07"). The user talks to the
+    coordinators, and names with spaces are titles Claude Code made up itself.
+    """
+    return bool(name) and not re.search(r"\s|coordinator|orchestrator", name, re.I)
+
+
+def launched_as_agent(path: Path) -> bool:
+    """Whether the chat file at *path* was named as an agent before its first
+    message. (Renaming a chat writes the same record, but later.)"""
+    with path.open("rb") as fh:
+        for line in fh:
+            if b'"type":"user"' in line or b'"type":"assistant"' in line:
+                return False
+            if b'"type":"agent-name"' in line:
+                try:
+                    return is_agent_name(json.loads(line).get("agentName"))
+                except json.JSONDecodeError:
+                    return False
+    return False
+
+
 def _title_from_text(raw: str) -> str | None:
     """First line of what the user typed; of what they pasted if that is all."""
     for text in (_PASTED_RE.sub("", raw), _STRAY_TAG_RE.sub("", raw)):
@@ -145,6 +169,11 @@ def parse_session(path: Path) -> tuple[Session, list[Message]]:
 
             if record_type == "custom-title":
                 session.title = record.get("customTitle")
+                continue
+
+            if record_type == "agent-name":
+                if not messages:  # later ones are renames
+                    session.is_subagent = is_agent_name(record.get("agentName"))
                 continue
 
             if record_type == "worktree-state":

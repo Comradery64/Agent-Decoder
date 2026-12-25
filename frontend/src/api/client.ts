@@ -162,8 +162,8 @@ export const api = {
   getSession: (sessionId: string, limit?: number) =>
     get<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}${limit ? `?limit=${limit}` : ""}`),
   /** Like search, but one hit per chat: its newest match, with match_count. */
-  searchChats: (q: string, limit = 50, offset = 0) =>
-    get<SearchHit[]>(`/api/search?${new URLSearchParams({ q, limit: String(limit), offset: String(offset), by_session: "true" })}`),
+  searchChats: (q: string, agents: boolean, limit = 50, offset = 0) =>
+    get<SearchHit[]>(`/api/search?${new URLSearchParams({ q, agents: String(agents), limit: String(limit), offset: String(offset), by_session: "true" })}`),
   search: (q: string, projectId?: string, limit = 50, offset = 0) => {
     const params = new URLSearchParams({ q, limit: String(limit), offset: String(offset) });
     if (projectId) params.set("project", projectId);
