@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- The sixth open tab no longer hangs forever: all tabs share one live-update
+  connection instead of each holding one of the browser's six.
 - Editing or deleting a message no longer empties the edited chat in the app. The
   backup copy reused the message ids, so the index moved the messages to it.
 - Edits to messages far back in a long chat show at once.

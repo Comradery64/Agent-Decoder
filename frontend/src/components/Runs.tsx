@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
+import { openLiveEvents } from "../api/liveEvents";
 import type { AgentRun } from "../api/types";
 import { navigateTo, useRoute } from "../router";
 import { useDebounce } from "../utils/useDebounce";
@@ -47,11 +48,11 @@ export default function Runs() {
     let stopped = false;
     const refetch = coalesce(async () => { if (!stopped) await refresh(); }, 250);
     refetch();
-    const events = new EventSource("/api/events");
-    events.onmessage = (event) => {
+    const events = openLiveEvents();
+    events.addEventListener("message", (event) => {
       try { if (["runs_changed", "refresh"].includes(JSON.parse(event.data).type)) refetch(); } catch { /* ignore malformed event */ }
-    };
-    events.onopen = refetch;
+    });
+    events.addEventListener("open", refetch);
     const timer = window.setInterval(refetch, 15000);
     return () => { stopped = true; ++generation.current; events.close(); window.clearInterval(timer); };
   }, [refresh]);

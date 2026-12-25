@@ -5,7 +5,7 @@ import { api } from "../../api/client";
 import type { AgentRun } from "../../api/types";
 vi.mock("../../api/client", () => ({ api: { getRuns: vi.fn(), getRun: vi.fn() } }));
 const row: AgentRun = { id: "run-1", title: "Fix the login page", native_session_id: "session-1", provider: "codex", model: "test-model", project_id: "project-1", cwd: "/tmp/project", git_branch: "feature", is_worktree: true, task_id: null, parent_run_id: null, state: "blocked", reason: "Transport detached; outcome unknown", provenance: "transport_unobserved", created_at: "2026-10-30T12:00:00Z", updated_at: "2026-10-30T12:00:00Z", last_observed_at: null, ended_at: null, source_available: false };
-class Events { static latest: Events; onmessage: ((e: { data: string }) => void) | null = null; onopen: (() => void) | null = null; close = vi.fn(); constructor() { Events.latest = this; } }
+class Events extends EventTarget { static latest: Events; close = vi.fn(); constructor() { super(); Events.latest = this; } }
 beforeEach(() => { vi.stubGlobal("EventSource", Events); vi.mocked(api.getRuns).mockReset().mockResolvedValue([row]); vi.mocked(api.getRun).mockReset().mockResolvedValue(row); window.location.hash = "#/runs"; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("Runs", () => {
@@ -47,7 +47,7 @@ describe("Runs", () => {
     await waitFor(() => expect(vi.mocked(api.getRuns).mock.lastCall?.[0]).toContain("provider=claude"));
     expect(vi.mocked(api.getRuns).mock.lastCall?.[0]).toContain("offset=0");
     const count = vi.mocked(api.getRuns).mock.calls.length;
-    act(() => Events.latest.onmessage?.({ data: JSON.stringify({ type: "runs_changed" }) }));
+    act(() => void Events.latest.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "runs_changed" }) })));
     await waitFor(() => expect(api.getRuns).toHaveBeenCalledTimes(count + 1));
   });
 });

@@ -3,6 +3,7 @@
  * Base URL is always relative (same origin), so no env config needed.
  */
 
+import { openLiveEvents, type LiveEvents } from "./liveEvents";
 import type {
   AppConfig,
   ContentBlock,
@@ -453,7 +454,7 @@ export interface EventSourceHandlers {
 /** SSE event source — dispatches events by their `type` field. */
 export function createEventSource(
   handlersOrRefresh: EventSourceHandlers | EventSourceHandlers["onRefresh"],
-): EventSource {
+): LiveEvents {
   // Back-compat: callers passing just `onRefresh` still work — preserves the
   // existing App.tsx call site contract and the older test fixtures.
   const handlers: EventSourceHandlers =
@@ -461,7 +462,7 @@ export function createEventSource(
       ? { onRefresh: handlersOrRefresh }
       : handlersOrRefresh;
 
-  const es = new EventSource("/api/events");
+  const es = openLiveEvents();
   es.addEventListener("message", (e) => {
     try {
       const data = JSON.parse(e.data) as { type: string };
