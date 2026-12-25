@@ -53,7 +53,7 @@ export function useScrollController(
   optimisticActive: boolean = false,
   // Changes whenever MessageList's history window grows (it renders only the
   // newest turns and prepends older ones on scroll-up / search jumps).
-  renderedFrom: number = 0,
+  renderedFrom: string | null = null,
 ): () => void {
   // Should this view auto-follow content growth (streaming, first load)?
   // Direction-based, NOT a distance threshold: any deliberate upward scroll

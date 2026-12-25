@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   session list and every open chat; components showing one chat share a request.
 - With a chat open, the ownership poll no longer loads the whole chat or blocks
   the server while `lsof` runs.
+- Long chats open on their newest messages at once and load the rest behind; live
+  changes fetch only the end of the chat. The sidebar shows the newest chats first
+  in the same way.
+- Quitting no longer hangs while a page is open or a scan is running.
+- The check for another process using a chat no longer waits seconds on `lsof`,
+  which delayed sending a message.
 - Search no longer reads every matching message to pick the newest 50.
 - Large responses are built off the event loop, so one huge chat can't stall the
   rest of the app, and a multi-GB WAL no longer delays startup.

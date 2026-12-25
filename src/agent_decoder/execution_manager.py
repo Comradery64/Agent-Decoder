@@ -375,7 +375,9 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
             if pid is None:
                 return
             sidecar = _fresh_foreign_sidecar(jsonl_path)
-            foreign = set(_session_conflict_pids(session_id, jsonl_path)) - {pid}
+            foreign = set(
+                await asyncio.to_thread(_session_conflict_pids, session_id, jsonl_path)
+            ) - {pid}
             if sidecar is not None or foreign:
                 raise PtyOwnershipConflict(sorted(foreign or {sidecar.pid}))
             lock = (

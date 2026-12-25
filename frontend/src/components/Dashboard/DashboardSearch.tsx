@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { api } from "../../api/client";
-import { getCached, setCached } from "../../api/sessionCache";
+import { getCached, fetchSession } from "../../api/sessionCache";
 import type { SearchHit } from "../../api/types";
 import { useAppStore } from "../../store";
 import { useDebounce } from "../../utils/useDebounce";
@@ -98,8 +98,8 @@ export function DashboardSearch() {
       if (getCached(hit.session_id)) {
         navigate();
       } else {
-        api.getSession(hit.session_id)
-          .then((d) => { setCached(hit.session_id, d); navigate(); })
+        fetchSession(hit.session_id, api.getSession)
+          .then(navigate)
           .catch(navigate);
       }
     },

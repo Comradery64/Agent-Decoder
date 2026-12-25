@@ -195,3 +195,24 @@ async def test_search_sorts_from_the_index_without_reading_message_rows():
             ) as cur:
                 plan = " ".join([r["detail"] for r in await cur.fetchall()])
     assert "COVERING INDEX idx_messages_id_timestamp" in plan
+
+
+async def test_session_detail_limit_returns_the_newest_messages():
+    from agent_decoder.config import load_config
+    from agent_decoder.server import create_app
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "test.db"
+        session_id = await _seed_db(db_path)
+        app = create_app(load_config(), db_path)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            url = f"/api/sessions/{session_id}"
+            full = (await client.get(url)).json()
+            tail = (await client.get(url, params={"limit": 1})).json()
+            whole = (await client.get(url, params={"limit": 1000})).json()
+    assert len(full["messages"]) > 1
+    assert tail["messages"] == full["messages"][-1:]
+    assert tail["total_message_count"] == len(full["messages"])
+    assert whole == full

@@ -154,10 +154,12 @@ export const api = {
     _allSessions = p;
     return p;
   },
+  getRecentSessions: (limit: number) => get<Session[]>(`/api/sessions?limit=${limit}`),
   getSessionsByIds: (ids: string[]) =>
     get<Session[]>(`/api/sessions?${new URLSearchParams(ids.map((id) => ["ids", id]))}`),
-  getSession: (sessionId: string) =>
-    get<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}`),
+  /** With `limit`, only the newest messages; total_message_count is set if there are more. */
+  getSession: (sessionId: string, limit?: number) =>
+    get<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}${limit ? `?limit=${limit}` : ""}`),
   search: (q: string, projectId?: string, limit = 50, offset = 0) => {
     const params = new URLSearchParams({ q, limit: String(limit), offset: String(offset) });
     if (projectId) params.set("project", projectId);

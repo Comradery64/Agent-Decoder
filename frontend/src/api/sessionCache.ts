@@ -1,8 +1,34 @@
 import type { SessionDetail } from "./types";
 
+/**
+ * Shared store of session details. Long chats run to tens of MB, so a chat is
+ * loaded newest-messages-first (a "partial" detail, marked by
+ * total_message_count) with the rest following behind, and live changes fetch
+ * only the tail and splice it on. Views subscribe and get each version.
+ */
+
+type Fetcher = (id: string, limit?: number) => Promise<SessionDetail>;
+
+/** Messages in a first/refresh load; comfortably more than one screenful. */
+const TAIL = 300;
+const MAX_SIZE = 10;
+
 const _cache = new Map<string, SessionDetail>();
 const _inflight = new Map<string, Promise<SessionDetail>>();
-const MAX_SIZE = 10;
+const _full = new Map<string, Promise<void>>();
+const _refreshing = new Map<string, Promise<SessionDetail>>();
+const _subscribers = new Map<string, Set<(d: SessionDetail) => void>>();
+
+export const isPartial = (d: SessionDetail) => d.total_message_count != null;
+
+export function subscribeSession(id: string, cb: (d: SessionDetail) => void): () => void {
+  const subs = _subscribers.get(id) ?? new Set();
+  _subscribers.set(id, subs.add(cb));
+  return () => {
+    subs.delete(cb);
+    if (subs.size === 0 && _subscribers.get(id) === subs) _subscribers.delete(id);
+  };
+}
 
 export function getCached(id: string): SessionDetail | undefined {
   const v = _cache.get(id);
@@ -19,53 +45,94 @@ export function setCached(id: string, detail: SessionDetail): void {
   if (_cache.size > MAX_SIZE) {
     _cache.delete(_cache.keys().next().value!);
   }
+  for (const cb of [..._subscribers.get(id) ?? []]) cb(detail);
 }
 
 export function invalidateCached(id: string): void {
   _cache.delete(id);
   _inflight.delete(id);
+  _full.delete(id);
 }
 
 /**
- * Fetch a session, deduping concurrent callers. If a request for the same id
- * is already in flight (e.g. from a hover prefetch), return the same promise
- * instead of firing a second one.
+ * `base` with its end replaced by `tail`, or null if they don't line up
+ * (history rewritten, or more new messages than the tail holds).
  */
-export function fetchSession(
-  id: string,
-  fetcher: (id: string) => Promise<SessionDetail>,
-): Promise<SessionDetail> {
+export function spliceTail(base: SessionDetail, tail: SessionDetail): SessionDetail | null {
+  if (!isPartial(tail)) return tail;
+  const first = tail.messages[0]?.id;
+  let at = base.messages.length - 1;
+  while (at >= 0 && base.messages[at].id !== first) at--;
+  if (at < 0) return null;
+  const messages = [...base.messages.slice(0, at), ...tail.messages];
+  if (isPartial(base)) return { ...tail, messages };
+  if (messages.length !== tail.total_message_count) return null;
+  return { ...tail, messages, total_message_count: undefined };
+}
+
+function loadFull(id: string, fetcher: Fetcher): void {
+  if (_full.has(id)) return;
+  const p: Promise<void> = fetcher(id)
+    .then((full) => {
+      if (_full.get(id) !== p) return; // invalidated meanwhile
+      // A live update may have landed while this large response was on its way.
+      const cur = _cache.get(id);
+      const newer = cur && (cur.updated_at ?? "") > (full.updated_at ?? "");
+      setCached(id, (newer && spliceTail(full, cur)) || full);
+    })
+    .catch(() => {}) // stays partial; the next open or refresh retries
+    .finally(() => { if (_full.get(id) === p) _full.delete(id); });
+  _full.set(id, p);
+}
+
+/**
+ * Load a session, deduping concurrent callers (e.g. a hover prefetch). Resolves
+ * as soon as there is something to show; subscribers get the rest.
+ */
+export function fetchSession(id: string, fetcher: Fetcher): Promise<SessionDetail> {
+  const cached = _cache.get(id);
+  if (cached && !isPartial(cached)) return refetchSession(id, fetcher);
+  return loadTail(id, fetcher).then((d) => {
+    if (isPartial(d)) loadFull(id, fetcher);
+    return d;
+  });
+}
+
+function loadTail(id: string, fetcher: Fetcher): Promise<SessionDetail> {
+  const cached = _cache.get(id);
+  if (cached) return Promise.resolve(cached);
   const existing = _inflight.get(id);
   if (existing) return existing;
-  const p = fetcher(id)
+  const p = fetcher(id, TAIL)
     .then((d) => { setCached(id, d); return d; })
-    .finally(() => { _inflight.delete(id); });
+    .finally(() => { if (_inflight.get(id) === p) _inflight.delete(id); });
   _inflight.set(id, p);
   return p;
 }
 
-const _refreshing = new Map<string, Promise<SessionDetail>>();
-
 /**
  * Refetch after a change. Several components show the same session and all
- * react to one refresh event, so they share one request. Never joins a
- * fetchSession() already in flight: that one may predate the change.
+ * react to one refresh event, so they share one request. Never joins a load
+ * already in flight: that one may predate the change.
  */
-export function refetchSession(
-  id: string,
-  fetcher: (id: string) => Promise<SessionDetail>,
-): Promise<SessionDetail> {
+export function refetchSession(id: string, fetcher: Fetcher): Promise<SessionDetail> {
   const existing = _refreshing.get(id);
   if (existing) return existing;
-  invalidateCached(id);
-  const p = fetcher(id)
-    .then((d) => { setCached(id, d); return d; })
+  const p = fetcher(id, TAIL)
+    .then(async (tail) => {
+      const base = _cache.get(id);
+      const next = base ? spliceTail(base, tail) : tail;
+      const d = next ?? await fetcher(id);
+      setCached(id, d);
+      if (isPartial(d)) loadFull(id, fetcher);
+      return d;
+    })
     .finally(() => { _refreshing.delete(id); });
   _refreshing.set(id, p);
   return p;
 }
 
-export function prefetch(id: string, fetcher: (id: string) => Promise<SessionDetail>): void {
-  if (_cache.has(id) || _inflight.has(id)) return;
-  fetchSession(id, fetcher).catch(() => {});
+/** Warm the cache on hover: just enough to paint the chat instantly. */
+export function prefetch(id: string, fetcher: Fetcher): void {
+  loadTail(id, fetcher).catch(() => {});
 }

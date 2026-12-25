@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { emit } from "../../../utils/events";
 
 const SESSIONS_MS = 1500;
-const calls = vi.hoisted(() => ({ all: 0, ids: [] as string[][] }));
+const calls = vi.hoisted(() => ({ all: 0, ids: [] as string[][], recent: [] as unknown[] }));
 
 vi.mock("../../../api/client", () => {
   const session = {
@@ -15,6 +15,7 @@ vi.mock("../../../api/client", () => {
       calls.all++;
       return new Promise((r) => setTimeout(() => r([session]), SESSIONS_MS));
     },
+    getRecentSessions: async () => calls.recent,
     getProjects: async () => [{ id: "p", display_name: "a/p", session_count: 1 }],
     getProfiles: async () => ({ profiles: [], active_profile_id: null }),
   };
@@ -61,4 +62,15 @@ it("fetches only the chats that changed once the list is loaded", async () => {
   expect(screen.getByText("Updated s1")).toBeInTheDocument();
   expect(screen.getByText("Updated s2")).toBeInTheDocument();
   expect(screen.queryByText("Loaded chat")).not.toBeInTheDocument();
+});
+
+it("shows the newest chats before the whole list has loaded", async () => {
+  calls.recent = [{ id: "r1", project_id: "p", file_path: "/x/projects/p/r1.jsonl", title: "Newest chat",
+    updated_at: "2026-01-02T00:00:00Z", provider: "claude" }];
+  render(<Sidebar />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(SESSIONS_MS / 2); });
+  expect(screen.getByText("Newest chat")).toBeInTheDocument();
+  expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(SESSIONS_MS); });
+  expect(screen.getByText("Loaded chat")).toBeInTheDocument();
 });

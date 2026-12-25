@@ -189,8 +189,19 @@ def _lsof_owners(jsonl_path: Optional[Path]) -> list[int]:
     if jsonl_path is None or not jsonl_path.exists():
         return []
     try:
+        # Only ask about programs that write transcripts. Unrestricted, lsof walks
+        # every process and can block for many seconds (e.g. on one with files on a
+        # network mount), so it hit the timeout below and found nothing.
+        writers = subprocess.run(
+            ["pgrep", "claude|node|bun|codex"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        ).stdout.split()
+        if not writers:
+            return []
         out = subprocess.run(
-            ["lsof", "-t", str(jsonl_path)],
+            ["lsof", "-nP", "-t", "-a", "-p", ",".join(writers), str(jsonl_path)],
             capture_output=True,
             text=True,
             timeout=2.0,
@@ -1549,7 +1560,9 @@ class PtyManager:
                     and existing.focus_params.model == model
                     and existing.focus_params.permission_mode == permission_mode
                 ):
-                    foreign = _session_conflict_pids(session_id, jsonl_path)
+                    foreign = await asyncio.to_thread(
+                        _session_conflict_pids, session_id, jsonl_path
+                    )
                     if foreign:
                         raise PtyOwnershipConflict(foreign)
                     self._set_active_session_locked(session_id)
@@ -1561,7 +1574,9 @@ class PtyManager:
                 # spawn or respawn). For a foreign-attached session,
                 # refuse rather than spawn a racing claude; the FE
                 # surfaces this as a take-over banner.
-                foreign = _session_conflict_pids(session_id, jsonl_path)
+                foreign = await asyncio.to_thread(
+                    _session_conflict_pids, session_id, jsonl_path
+                )
                 if foreign:
                     raise PtyOwnershipConflict(foreign)
 
@@ -1712,13 +1727,16 @@ class PtyManager:
                     # auto-respawn is a spawn path; if a foreign claude
                     # attached to the session during our idle-kill window,
                     # refuse.
-                    foreign = _session_conflict_pids(session_id, respawn.jsonl_path)
+                    foreign = await asyncio.to_thread(
+                        _session_conflict_pids, session_id, respawn.jsonl_path
+                    )
                     if foreign:
                         raise PtyOwnershipConflict(foreign)
                     self._last_focus[session_id] = respawn
                     managed = await self._ensure_channel_locked(session_id, respawn)
                 else:
-                    foreign = _session_conflict_pids(
+                    foreign = await asyncio.to_thread(
+                        _session_conflict_pids,
                         session_id,
                         managed.focus_params.jsonl_path,
                     )

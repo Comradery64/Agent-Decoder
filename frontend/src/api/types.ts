@@ -136,7 +136,8 @@ export interface ProviderInfo {
 
 export interface SessionDetail extends Session {
   messages: Message[];
-  total_message_count?: number;
+  /** Set only when `messages` holds just the newest part of the chat. */
+  total_message_count?: number | null;
   /** False when the session's project working directory no longer
    * exists on disk (resolved_path is null in the DB). Sending in such
    * a session would fail downstream when claude tries to spawn with a

@@ -926,6 +926,7 @@ class Database:
         project_id: Optional[str] = None,
         data_sources: Optional[list[str]] = None,
         session_ids: Optional[list[str]] = None,
+        limit: Optional[int] = None,
     ) -> list[Session]:
         assert self._conn is not None
         _lmr = (
@@ -958,6 +959,9 @@ class Database:
             "FROM sessions s LEFT JOIN session_meta sm ON sm.session_id = s.id "
             f"WHERE {where} ORDER BY s.updated_at DESC"
         )
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
         async with self._conn.execute(query, tuple(params)) as cursor:
             rows = await cursor.fetchall()
         return [_row_to_session(row) for row in rows]
@@ -1503,13 +1507,18 @@ class Database:
                     return row["id"]
         return None
 
-    async def get_session_detail_json_bytes(self, session_id: str) -> Optional[bytes]:
+    async def get_session_detail_json_bytes(
+        self, session_id: str, limit: Optional[int] = None
+    ) -> Optional[bytes]:
         """Build the SessionDetail JSON response without going through Pydantic.
 
         Embeds the stored ``content_json`` and ``usage_json`` strings directly
         as JSON fragments, skipping the per-message parse + Pydantic construct
         + Pydantic dump cycle that dominates response time on large chats.
-        Used for the unlimited (no ``message_limit``) hot path.
+
+        With *limit*, only the newest *limit* messages are included and
+        ``total_message_count`` says how many there are; it stays null when
+        that is all of them.
         """
         assert self._conn is not None
 
@@ -1538,10 +1547,21 @@ class Database:
             # "is-session-active" heuristic (which inspects the LAST message
             # of a turn) can latch the indicator on permanently when the
             # trailing message happens to be a thinking-only one.
-            "SELECT * FROM messages WHERE session_id = ? ORDER BY timestamp ASC, rowid ASC",
-            (session_id,),
+            "SELECT * FROM messages WHERE session_id = ? ORDER BY timestamp ASC, rowid ASC"
+            if limit is None
+            else "SELECT * FROM messages WHERE session_id = ? "
+            "ORDER BY timestamp DESC, rowid DESC LIMIT ?",
+            (session_id,) if limit is None else (session_id, limit),
         ) as cur:
-            mrows = await cur.fetchall()
+            mrows = list(await cur.fetchall())
+        total: Optional[int] = None
+        if limit is not None:
+            mrows.reverse()
+            async with self._conn.execute(
+                "SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)
+            ) as cur:
+                count = (await cur.fetchone())[0]
+            total = count if count > len(mrows) else None
 
         session_dict = {
             "id": srow["id"],
@@ -1610,7 +1630,7 @@ class Database:
             parts.append(b',"usage":')
             parts.append(usage)
             parts.append(b"}")
-        parts.append(b'],"total_message_count":null}')
+        parts.append(b'],"total_message_count":%s}' % json.dumps(total).encode())
 
         return b"".join(parts)
 

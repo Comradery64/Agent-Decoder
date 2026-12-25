@@ -795,6 +795,21 @@ export default function Sidebar() {
     return () => { cancelled = true; };
   }, []);
 
+  // First paint: the newest chats, while the whole list (MBs) loads below. Only
+  // for the default view; the others would visibly reorder.
+  useEffect(() => {
+    if (sessionSortOrder !== "recent" || showArchive) return;
+    api.getRecentSessions(FLAT_BATCH)
+      .then((sessions) => {
+        if (flatLoadedRef.current || sessions.length === 0) return;
+        // The archived set isn't loaded yet, so filter by the rows' own flag.
+        setFlatSessions(sessions.filter((s) => !s.archived_at));
+        setFlatLoading(false);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
+  }, []);
+
   // Initial session load, once projects exist. Single flat request instead of N
   // per-project. Keyed on "has projects", not the array: every refresh replaces
   // the array, and re-running would cancel the in-flight load, leaving the
@@ -803,7 +818,7 @@ export default function Sidebar() {
   useEffect(() => {
     if (!hasProjects) return;
     let cancelled = false;
-    if (!flatLoadedRef.current) setFlatLoading(true);
+    if (flatSessionsRef.current.length === 0) setFlatLoading(true);
     api.getAllSessions()
       .then((sessions) => {
         if (!cancelled) {

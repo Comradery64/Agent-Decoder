@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EphemeralMessage, SessionDetail } from "../../../api/types";
 import { api } from "../../../api/client";
-import { getCached, setCached, invalidateCached, fetchSession, refetchSession } from "../../../api/sessionCache";
+import { getCached, setCached, invalidateCached, fetchSession, refetchSession, subscribeSession } from "../../../api/sessionCache";
 import { type Turn } from "../groupMessages";
 import { on } from "../../../utils/events";
 import { coalesce } from "../../../utils/coalesce";
@@ -66,9 +66,10 @@ export function useSessionDetail(sessionId: string) {
       setDetail(hit);
       setLoading(false);
     }
-    fetchSession(sessionId, api.getSession)
-      .then((d) => { setDetail(d); setLoading(false); })
-      .catch(logUnlessExpected404);
+    // Every version arrives here: newest messages, whole chat, live changes.
+    const off = subscribeSession(sessionId, (d) => { setDetail(d); setLoading(false); });
+    fetchSession(sessionId, api.getSession).catch(logUnlessExpected404);
+    return off;
   }, [sessionId]);
 
   // Fetch ephemerals once on mount / session-id change
@@ -85,13 +86,7 @@ export function useSessionDetail(sessionId: string) {
     const refetch = coalesce(async () => {
       if (cancelled) return;
       try {
-        const d = await refetchSession(sessionId, api.getSession);
-        if (cancelled) return;
-        // A refresh means the server observed a file-system change and
-        // reparsed the session. Always accept the authoritative detail:
-        // title/model metadata can change after message shape stabilizes,
-        // and streaming can update text inside an existing content block.
-        setDetail(d);
+        await refetchSession(sessionId, api.getSession);
       } catch (err) {
         logUnlessExpected404(err);
       }
@@ -108,7 +103,6 @@ export function useSessionDetail(sessionId: string) {
       invalidateCached(sessionId);
       api.getSession(sessionId).then((d) => {
         setCached(sessionId, d);
-        setDetail(d);
       }).catch(logUnlessExpected404);
     });
   }, [sessionId]);

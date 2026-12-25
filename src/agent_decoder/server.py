@@ -894,6 +894,8 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
 
     app = FastAPI(title="Agent Decoder", version="0.1.0", lifespan=lifespan)
     app.state.scan_one = _scan_one  # watcher entry point; exposed for tests
+    # Open pages hold /api/events forever; end them so a quit needn't wait.
+    app.state.close_event_streams = lambda: _bus.publish(None)
     # Session-detail responses are megabytes of JSON for old chats; gzip cuts
     # transfer time by ~10x. minimum_size avoids overhead for tiny payloads.
     # Localhost-only app, so there's no network to save bytes on: default
@@ -1122,10 +1124,15 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         return await _session_list(project_id=project_id, data_sources=data_sources)
 
     @app.get("/api/sessions")
-    async def get_all_sessions(ids: list[str] | None = Query(None)):
-        """All sessions, or just *ids* (how clients apply a live change)."""
+    async def get_all_sessions(
+        ids: list[str] | None = Query(None), limit: int | None = Query(None, ge=1)
+    ):
+        """All sessions, or just *ids* (how clients apply a live change), or the
+        newest *limit* (their first paint)."""
         data_sources = _state["config"].get_active_data_sources()
-        return await _session_list(data_sources=data_sources, session_ids=ids)
+        return await _session_list(
+            data_sources=data_sources, session_ids=ids, limit=limit
+        )
 
     def _pending_session_placeholder(session_id: str, pending: _PendingSession):
         """Synthesize a minimal SessionDetail for a not-yet-materialised session.
@@ -1171,6 +1178,18 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     async def get_session(
         session_id: str, limit: int | None = Query(None, ge=1, le=5000)
     ):
+        async def build() -> bytes | None:
+            async with Database(db_path) as own_db:
+                return await own_db.get_session_detail_json_bytes(session_id, limit)
+
+        if limit is not None:
+            # The newest part of a long chat: answer from the index at once. The
+            # re-parse below takes seconds on a big file; the client asks for the
+            # whole chat next, which does it.
+            body = await _off_loop(build)
+            if body and not body.endswith(b'"total_message_count":null}'):
+                return Response(content=body, media_type="application/json")
+
         async with Database(db_path) as db:
             # On-demand re-parse: if the JSONL file changed since last index
             # (e.g. server restarted before background scan reached this file),
@@ -1192,52 +1211,33 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                     _detail_cache.move_to_end(session_id)
                     return Response(content=hit[1], media_type="application/json")
 
-            # Hot path (no limit): bypass Pydantic — embed stored content_json /
-            # usage_json strings directly into the response.
-            if limit is None:
-
-                async def build() -> bytes | None:
-                    async with Database(db_path) as own_db:
-                        return await own_db.get_session_detail_json_bytes(session_id)
-
-                body = await _off_loop(build)
-                if body is None:
-                    # Session not on disk — check the pending-session map
-                    # before 404'ing. A session minted by /api/sessions/new
-                    # and submitted via /api/pty/submit has no JSONL until
-                    # claude finishes booting + flushes its first turn;
-                    # return a placeholder so the UI can render an empty
-                    # chat instead of treating it as a deleted session.
-                    async with app.state.pending_sessions_lock:
-                        pending = app.state.pending_sessions.get(session_id)
-                    if pending is not None:
-                        return _pending_session_placeholder(session_id, pending)
-                    raise HTTPException(status_code=404, detail="Session not found")
-                # Session is materialised on disk — drop any stale pending
-                # entry so the placeholder branch above never wins after
-                # the real JSONL arrives. The PTY flow leaves the entry in
-                # place until materialization confirms the session is on disk.
+            # Bypass Pydantic: embed stored content_json / usage_json strings
+            # directly into the response.
+            body = await _off_loop(build)
+            if body is None:
+                # Session not on disk — check the pending-session map
+                # before 404'ing. A session minted by /api/sessions/new
+                # and submitted via /api/pty/submit has no JSONL until
+                # claude finishes booting + flushes its first turn;
+                # return a placeholder so the UI can render an empty
+                # chat instead of treating it as a deleted session.
                 async with app.state.pending_sessions_lock:
-                    app.state.pending_sessions.pop(session_id, None)
-                if current_mtime is not None:
-                    _detail_cache[session_id] = (current_mtime, body)
-                    _detail_cache.move_to_end(session_id)
-                    while len(_detail_cache) > _DETAIL_CACHE_MAX:
-                        _detail_cache.popitem(last=False)
-                return Response(content=body, media_type="application/json")
-
-            # Slow path (limited): Pydantic round-trip is fine for small payloads.
-            detail = await db.get_session_detail(session_id, message_limit=limit)
-
-        if detail is None:
+                    pending = app.state.pending_sessions.get(session_id)
+                if pending is not None:
+                    return _pending_session_placeholder(session_id, pending)
+                raise HTTPException(status_code=404, detail="Session not found")
+            # Session is materialised on disk — drop any stale pending
+            # entry so the placeholder branch above never wins after
+            # the real JSONL arrives. The PTY flow leaves the entry in
+            # place until materialization confirms the session is on disk.
             async with app.state.pending_sessions_lock:
-                pending = app.state.pending_sessions.get(session_id)
-            if pending is not None:
-                return _pending_session_placeholder(session_id, pending)
-            raise HTTPException(status_code=404, detail="Session not found")
-        async with app.state.pending_sessions_lock:
-            app.state.pending_sessions.pop(session_id, None)
-        return detail
+                app.state.pending_sessions.pop(session_id, None)
+            if limit is None and current_mtime is not None:
+                _detail_cache[session_id] = (current_mtime, body)
+                _detail_cache.move_to_end(session_id)
+                while len(_detail_cache) > _DETAIL_CACHE_MAX:
+                    _detail_cache.popitem(last=False)
+            return Response(content=body, media_type="application/json")
 
     @app.get("/api/search")
     async def search(
@@ -2369,6 +2369,8 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                         return
                     if queue_get in done:
                         event = queue_get.result()
+                        if event is None:  # server shutting down
+                            return
                         yield f"data: {json.dumps(event)}\n\n"
                     else:
                         # Timeout — emit keepalive and poll again.
@@ -3025,7 +3027,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         managed_pid = await _pty_manager.managed_pane_pid(session_id, detail.cwd)
         pids = [
             pid
-            for pid in _session_conflict_pids(session_id, jsonl_path)
+            for pid in await asyncio.to_thread(
+                _session_conflict_pids, session_id, jsonl_path
+            )
             if pid != managed_pid
         ]
         if not pids:
@@ -3055,7 +3059,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             await asyncio.sleep(0.1)
             still = [
                 pid
-                for pid in _session_conflict_pids(session_id, jsonl_path)
+                for pid in await asyncio.to_thread(
+                    _session_conflict_pids, session_id, jsonl_path
+                )
                 if pid != managed_pid
             ]
         if still:

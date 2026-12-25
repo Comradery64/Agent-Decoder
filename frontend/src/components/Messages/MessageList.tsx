@@ -9,6 +9,7 @@ import { EphemeralPairBlock, buildEphemeralPairs } from "./EphemeralMessage";
 import { timestampMs } from "../../utils/timestamps";
 import { useAppStore } from "../../store";
 import { MessageListContainerCtx } from "../ChatView/MessageListContainerContext";
+import { isPartial } from "../../api/sessionCache";
 import { useSessionDetail, isSessionActive } from "./hooks/useSessionDetail";
 import { useScrollController } from "./hooks/useScrollController";
 import { formatRelative } from "../../utils/formatRelative";
@@ -340,12 +341,14 @@ export default function MessageList({
   // chat is tens of thousands of DOM nodes, which made every session switch
   // take seconds), then prepend HISTORY_BATCH older ones whenever the reader
   // scrolls near the top, or as far back as a search/"Show in chat" target.
-  // `start` is the index of the first rendered list item, frozen per session
-  // so streamed messages extend the window at the bottom instead of sliding it.
-  const [win, setWin] = useState<{ sid: string; start: number } | null>(null);
+  // `start` is the key of the first rendered list item ("" = from the top),
+  // frozen per session so streamed messages extend the window at the bottom
+  // instead of sliding it. A key, not an index: indexes all shift when the
+  // older part of a long chat arrives after its newest messages.
+  const [win, setWin] = useState<{ sid: string; start: string } | null>(null);
   const start = win?.sid === sessionId ? win.start : null;
   // Written during render (after listItems exists), read by the effects below.
-  const windowRef = useRef({ from: 0, target: -1 });
+  const windowRef = useRef({ from: 0, target: -1, keyAt: (_i: number): string => "" });
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const capturePrepend = useScrollController(
@@ -356,7 +359,7 @@ export default function MessageList({
     pendingScrollMessageId,
     setPendingScrollMessageId,
     optimisticActive,
-    start ?? -1,
+    start,
   );
 
   // Freeze the initial window once the session's items are known, and widen
@@ -364,9 +367,9 @@ export default function MessageList({
   useLayoutEffect(() => {
     // Right after a switch, detail can still be the previous session's.
     if (detail?.id !== sessionId) return;
-    const { from, target } = windowRef.current;
-    if (target >= 0 && target < from) setWin({ sid: sessionId, start: Math.max(0, target - 2) });
-    else if (start === null) setWin({ sid: sessionId, start: from });
+    const { from, target, keyAt } = windowRef.current;
+    if (target >= 0 && target < from) setWin({ sid: sessionId, start: keyAt(target - 2) });
+    else if (start === null) setWin({ sid: sessionId, start: keyAt(from) });
   }, [detail, sessionId, start, pendingScrollMessageId]);
 
   // Load older turns once the sentinel above the first rendered turn comes
@@ -379,11 +382,11 @@ export default function MessageList({
       if (!entries[0]?.isIntersecting) return;
       io.disconnect();
       capturePrepend();
-      setWin({ sid: sessionId, start: Math.max(0, windowRef.current.from - HISTORY_BATCH) });
+      setWin({ sid: sessionId, start: windowRef.current.keyAt(windowRef.current.from - HISTORY_BATCH) });
     }, { root, rootMargin: "1500px 0px 0px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [start, sessionId, containerRef, capturePrepend]);
+  }, [start, sessionId, containerRef, capturePrepend, detail?.total_message_count]);
 
   // Compute isActive defensively so the hooks below run with a stable
   // value even when ``detail`` is still loading. Hooks must run in the
@@ -502,7 +505,17 @@ export default function MessageList({
     msgToAnchorRef.current = map;
   }
 
-  const from = Math.min(start ?? Math.max(0, listItems.length - HISTORY_WINDOW), listItems.length);
+  // Any message id of a turn finds it: the first turn of a partial chat gains
+  // earlier messages (and so a new anchor) once the rest arrives.
+  const itemKey = (it: ListItem | undefined) => {
+    if (it?.kind === "ephemeral") return `ephemeral-${ephemeralPairs[it.pairIndex].user.id}`;
+    if (it?.kind !== "turn") return "";
+    const t = turns[it.turnIndex];
+    return (t.kind === "assistant" ? t.messages[0]?.id : t.message.id) ?? "";
+  };
+  const startKey: string | null = start && (msgToAnchorRef.current.get(start) ?? start);
+  const startAt = startKey ? listItems.findIndex((it) => itemKey(it) === startKey) : startKey === "" ? 0 : -1;
+  const from = startAt >= 0 ? startAt : Math.max(0, listItems.length - HISTORY_WINDOW);
   let target = -1;
   if (pendingScrollMessageId) {
     const anchorId = msgToAnchorRef.current.get(pendingScrollMessageId) ?? pendingScrollMessageId;
@@ -512,7 +525,13 @@ export default function MessageList({
       return (t.kind === "assistant" ? t.messages[0]?.id : t.message.id) === anchorId;
     });
   }
-  windowRef.current = { from, target };
+  const partial = isPartial(detail);
+  windowRef.current = {
+    from,
+    target,
+    // The top of a partial chat isn't the top of the chat, so name the item.
+    keyAt: (i) => (i <= 0 && !partial ? "" : itemKey(listItems[Math.max(0, i)])),
+  };
 
   // The streaming indicator is gated SOLELY by optimisticActive — parent
   // sets it on submit, clears it on turn-complete (active→false transition
