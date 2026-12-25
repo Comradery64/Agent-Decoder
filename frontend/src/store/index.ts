@@ -21,6 +21,8 @@ interface AppState {
   selectedSessionId: string | null;
   selectedProjectId: string | null;
   pendingScrollMessageId: string | null;
+  // The words to land on inside that message (a search match), if known.
+  pendingScrollText: string | null;
   searchQuery: string;
   isSearchOpen: boolean;
   isSettingsOpen: boolean;
@@ -67,7 +69,7 @@ interface AppState {
   setHideAgentChats: (hide: boolean) => void;
 
   selectSession: (id: string | null) => void;
-  setPendingScrollMessageId: (id: string | null) => void;
+  setPendingScrollMessageId: (id: string | null, text?: string) => void;
   selectProject: (id: string | null) => void;
   setSearchQuery: (q: string) => void;
   openSearch: () => void;
@@ -106,6 +108,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectedSessionId: initialChatId(),
   selectedProjectId: null,
   pendingScrollMessageId: null,
+  pendingScrollText: null,
   searchQuery: "",
   isSearchOpen: false,
   isSettingsOpen: false,
@@ -141,7 +144,7 @@ export const useAppStore = create<AppState>((set) => ({
   setHideAgentChats: (hide) => set({ hideAgentChats: hide }),
 
   selectSession: (id) => set({ selectedSessionId: id }),
-  setPendingScrollMessageId: (id) => set({ pendingScrollMessageId: id }),
+  setPendingScrollMessageId: (id, text) => set({ pendingScrollMessageId: id, pendingScrollText: text ?? null }),
   selectProject: (id) => set({ selectedProjectId: id }),
   setSearchQuery: (q) => set({ searchQuery: q }),
   openSearch: () => set({ isSearchOpen: true }),

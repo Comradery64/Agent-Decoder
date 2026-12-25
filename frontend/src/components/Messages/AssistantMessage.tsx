@@ -268,6 +268,15 @@ function AssistantTurnView({ messages, model }: AssistantMessageProps) {
     segments.push({ kind: "thought_group", blocks: pendingThoughts });
   }
 
+  // Which messages each segment shows, so a search jump can find its message
+  // inside the turn.
+  const owner = new Map<unknown, string>();
+  for (const m of messages) for (const b of m.content_blocks) owner.set(b, m.id);
+  const partIds = (seg: Segment) =>
+    [...new Set((isThoughtGroup(seg) ? seg.blocks : [seg]).flatMap((b) =>
+      b.type === "tool_use_pair" ? [owner.get(b.toolUse), owner.get(b.toolResult)] : [owner.get(b)]))]
+      .filter(Boolean).join(" ");
+
   const hasVisible = segments.some((seg) => {
     if (isThoughtGroup(seg)) return seg.blocks.length > 0;
     if (seg.type === "image") return true;
@@ -344,10 +353,10 @@ function AssistantTurnView({ messages, model }: AssistantMessageProps) {
         <>
           {segments.map((seg, i) => {
             if (isThoughtGroup(seg)) {
-              return <ThoughtChain key={i} blocks={seg.blocks} />;
+              return <div key={i} data-parts={partIds(seg)}><ThoughtChain blocks={seg.blocks} /></div>;
             }
             if (seg.type === "text") {
-              return <TextBlock key={i} text={seg.text} />;
+              return <div key={i} data-parts={partIds(seg)}><TextBlock text={seg.text} /></div>;
             }
             if (seg.type === "image") {
               const src = seg.source as Record<string, string>;

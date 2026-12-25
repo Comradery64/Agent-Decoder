@@ -216,7 +216,7 @@ body {
   100% { background: transparent; }
 }
 
-.turn-anchor[data-highlight="1"] {
+[data-highlight="1"] {
   border-radius: var(--radius-sm);
   animation: search-highlight 1.8s ease forwards;
 }

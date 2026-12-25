@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { SessionDetail } from "../../../api/types";
 import { SCROLL } from "../../../config/ui";
+import { useAppStore } from "../../../store";
 
 type ScrollRef = { readonly current: HTMLElement | null };
 
@@ -28,6 +29,16 @@ function snapToBottom(container: HTMLElement, programmaticRef: { current: boolea
   if (container.scrollTop >= max - 1) return;
   programmaticRef.current = true;
   container.scrollTop = container.scrollHeight;
+}
+
+/** The element inside `root` that shows `text`, ignoring case. */
+function findText(root: HTMLElement, text: string): HTMLElement | null {
+  const wanted = text.toLowerCase();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    if (walker.currentNode.textContent?.toLowerCase().includes(wanted)) return walker.currentNode.parentElement;
+  }
+  return null;
 }
 
 /**
@@ -73,6 +84,10 @@ export function useScrollController(
   // amounts of time for reasons this hook can't predict from the outside.
   const programmaticRef = useRef(false);
   const scrolledSessionRef = useRef<string | null>(null);
+  // After a search jump: puts the match back in place whenever the page changes
+  // around it (older turns loading above, code being highlighted), until the
+  // reader scrolls or `until` passes.
+  const holdRef = useRef<{ place: () => void; until: number } | null>(null);
 
   // Listeners + observers: attached once per session, not re-attached on
   // every `detail` update (streaming would otherwise tear down and rebuild
@@ -96,6 +111,10 @@ export function useScrollController(
     let pendingRaf = 0;
     const resettle = () => {
       pendingRaf = 0;
+      if (holdRef.current && performance.now() < holdRef.current.until) {
+        holdRef.current.place();
+        return;
+      }
       if (programmaticRef.current) return;
       if (pinnedRef.current) {
         scrollToBottomNow();
@@ -130,6 +149,10 @@ export function useScrollController(
     const SCROLL_INTENT_DECAY_MS = 200;
     let scrollIntentActive = false;
     let decayTimer: ReturnType<typeof setTimeout> | undefined;
+    const onInput = () => {
+      holdRef.current = null;
+      armScrollIntent();
+    };
     const armScrollIntent = () => {
       scrollIntentActive = true;
       if (decayTimer !== undefined) clearTimeout(decayTimer);
@@ -186,11 +209,11 @@ export function useScrollController(
     container.addEventListener("scroll", onScroll, { passive: true });
     container.addEventListener("scrollend", onScrollEnd, { passive: true });
     container.addEventListener("wheel", onWheel, { passive: true });
-    window.addEventListener("wheel", armScrollIntent, { passive: true, capture: true });
-    window.addEventListener("touchstart", armScrollIntent, { passive: true, capture: true });
-    window.addEventListener("touchmove", armScrollIntent, { passive: true, capture: true });
-    window.addEventListener("pointerdown", armScrollIntent, { capture: true });
-    window.addEventListener("keydown", armScrollIntent, { capture: true });
+    window.addEventListener("wheel", onInput, { passive: true, capture: true });
+    window.addEventListener("touchstart", onInput, { passive: true, capture: true });
+    window.addEventListener("touchmove", onInput, { passive: true, capture: true });
+    window.addEventListener("pointerdown", onInput, { capture: true });
+    window.addEventListener("keydown", onInput, { capture: true });
 
     const ro = new ResizeObserver(scheduleResettle);
     const mo = new MutationObserver(scheduleResettle);
@@ -203,11 +226,11 @@ export function useScrollController(
       container.removeEventListener("scroll", onScroll);
       container.removeEventListener("scrollend", onScrollEnd);
       container.removeEventListener("wheel", onWheel);
-      window.removeEventListener("wheel", armScrollIntent, { capture: true });
-      window.removeEventListener("touchstart", armScrollIntent, { capture: true });
-      window.removeEventListener("touchmove", armScrollIntent, { capture: true });
-      window.removeEventListener("pointerdown", armScrollIntent, { capture: true });
-      window.removeEventListener("keydown", armScrollIntent, { capture: true });
+      window.removeEventListener("wheel", onInput, { capture: true });
+      window.removeEventListener("touchstart", onInput, { capture: true });
+      window.removeEventListener("touchmove", onInput, { capture: true });
+      window.removeEventListener("pointerdown", onInput, { capture: true });
+      window.removeEventListener("keydown", onInput, { capture: true });
       if (pendingRaf) cancelAnimationFrame(pendingRaf);
       if (decayTimer !== undefined) clearTimeout(decayTimer);
       ro.disconnect();
@@ -225,6 +248,7 @@ export function useScrollController(
     if (!hasCurrentDetail) return;
     if (scrolledSessionRef.current === sessionId) return;
     scrolledSessionRef.current = sessionId;
+    holdRef.current = null;
     if (pendingScrollMessageId) {
       // The search-navigation effect below will handle placing the reader.
       pinnedRef.current = false;
@@ -296,22 +320,29 @@ export function useScrollController(
     const anchorId = msgToAnchorRef.current?.get(pendingScrollMessageId) ?? pendingScrollMessageId;
     const el = document.querySelector(`[data-message-id="${anchorId}"]`) as HTMLElement | null;
     if (!el) return;
+    // A turn can be many screens tall: aim for the message, then the words.
+    const part = el.querySelector<HTMLElement>(`[data-parts~="${CSS.escape(pendingScrollMessageId)}"]`) ?? el;
+    const text = useAppStore.getState().pendingScrollText;
     setPendingScrollMessageId(null);
     const container = containerRef?.current;
     if (container) {
-      const containerRect = container.getBoundingClientRect();
-      const elRect = el.getBoundingClientRect();
-      const top = container.scrollTop + elRect.top - containerRect.top - SCROLL.NEAR_BOTTOM_PX;
       pinnedRef.current = false;
-      programmaticRef.current = true;
-      if (typeof container.scrollTo === "function") {
-        container.scrollTo({ top: top < 0 ? 0 : top, behavior: "smooth" });
-      } else {
-        container.scrollTop = top < 0 ? 0 : top;
-      }
+      const place = () => {
+        if (!part.isConnected) return;
+        const at = (text && findText(part, text)) || part;
+        const offset = at.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        const top = Math.max(0, container.scrollTop + offset - SCROLL.NEAR_BOTTOM_PX);
+        const before = container.scrollTop;
+        container.scrollTop = top;
+        // Only a real move ends in the "scrollend" that clears the flag.
+        if (container.scrollTop !== before) programmaticRef.current = true;
+        scrollPositionsBySession.set(sessionId, { top: container.scrollTop, height: container.scrollHeight });
+      };
+      holdRef.current = { place, until: performance.now() + SCROLL.SNAP_TIMEOUT_MS };
+      place();
     }
-    el.setAttribute("data-highlight", "1");
-    const t = setTimeout(() => el.removeAttribute("data-highlight"), SCROLL.SEARCH_HIGHLIGHT_MS);
+    part.setAttribute("data-highlight", "1");
+    const t = setTimeout(() => part.removeAttribute("data-highlight"), SCROLL.SEARCH_HIGHLIGHT_MS);
     return () => clearTimeout(t);
   }, [detail, sessionId, pendingScrollMessageId, setPendingScrollMessageId, containerRef, msgToAnchorRef, renderedFrom]);
 

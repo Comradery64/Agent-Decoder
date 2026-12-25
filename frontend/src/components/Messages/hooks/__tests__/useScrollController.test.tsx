@@ -193,12 +193,13 @@ describe("useScrollController", () => {
 
   it("does not snap back to bottom when a search result scrolls the reader away from it", async () => {
     // The bug this whole consolidation exists to kill: a search-driven
-    // scroll away from the bottom must hold, through both the scroll
-    // animation and any DOM mutation the highlight causes afterward.
+    // scroll away from the bottom must hold through any DOM change afterward.
     const s1 = nextSessionId();
     const el = makeContainer(2000, 300);
     const target = document.createElement("div");
     target.setAttribute("data-message-id", "msg-1");
+    let targetAt = 500;
+    target.getBoundingClientRect = () => ({ top: targetAt - el.scrollTop }) as DOMRect;
     el.firstElementChild!.appendChild(target);
     document.body.appendChild(el);
     try {
@@ -217,19 +218,22 @@ describe("useScrollController", () => {
       expect(el.scrollTop).not.toBe(2000); // scrollTo() was invoked, landing away from bottom
       expect(target.getAttribute("data-highlight")).toBe("1");
 
-      // The (mocked) scrollTo doesn't actually move scrollTop in jsdom, so
-      // simulate the animation's own scroll events landing away from bottom,
-      // then the browser reporting it finished.
-      el.scrollTop = 50;
-      fireEvent.scroll(el);
-      fireEvent(el, new Event("scrollend"));
+      expect(el.scrollTop).toBe(targetAt - 80);
 
-      // A DOM mutation fires (e.g. the highlight attribute being removed
-      // later, or unrelated streamed content elsewhere in the list).
+      // Older turns load above it: the match stays where the reader sees it.
+      targetAt = 900;
       mutationCallbacks.forEach((cb) => cb());
       await settle(el);
+      expect(el.scrollTop).toBe(targetAt - 80);
 
-      expect(el.scrollTop).toBe(50); // held — not yanked back to bottom
+      // Once the reader scrolls, it lets go.
+      fireEvent.wheel(window, { deltaY: -10 });
+      el.scrollTop = 50;
+      fireEvent.scroll(el);
+      targetAt = 1200;
+      mutationCallbacks.forEach((cb) => cb());
+      await settle(el);
+      expect(el.scrollTop).toBe(50);
     } finally {
       document.body.removeChild(el);
     }

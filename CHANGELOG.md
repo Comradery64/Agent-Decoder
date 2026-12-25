@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- A search result in a long chat opens at the matching words and stays there while
+  older messages load, instead of ending up screens away.
 - A slow or unreachable Google Fonts no longer keeps the page blank.
 - The sixth open tab no longer hangs forever: all tabs share one live-update
   connection instead of each holding one of the browser's six.

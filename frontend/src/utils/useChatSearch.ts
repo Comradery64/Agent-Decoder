@@ -73,7 +73,7 @@ export function useChatSearch(query: string, onNavigate?: () => void) {
   const select = useCallback((hit: SearchHit) => {
     // If the session is archived, unarchive it so it surfaces in the sidebar
     if (archived.has(hit.session_id)) archived.remove(hit.session_id);
-    setPendingScrollMessageId(hit.message_id);
+    setPendingScrollMessageId(hit.message_id, /<b>(.*?)<\/b>/s.exec(hit.snippet)?.[1]);
     const navigate = () => { navigateTo(`/chat/${hit.session_id}`); onNavigate?.(); };
     // Load first so the chat paints at once instead of flashing a spinner; on
     // error navigate anyway and let MessageList retry.
