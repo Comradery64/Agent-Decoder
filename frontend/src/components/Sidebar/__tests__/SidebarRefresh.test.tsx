@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { emit } from "../../../utils/events";
 
 const SESSIONS_MS = 1500;
+const calls = vi.hoisted(() => ({ all: 0, ids: [] as string[][] }));
 
 vi.mock("../../../api/client", () => {
   const session = {
@@ -10,12 +11,20 @@ vi.mock("../../../api/client", () => {
     custom_title: null, updated_at: "2026-01-01T00:00:00Z", provider: "claude",
   };
   const replies: Record<string, () => Promise<unknown>> = {
-    getAllSessions: () => new Promise((r) => setTimeout(() => r([session]), SESSIONS_MS)),
+    getAllSessions: () => {
+      calls.all++;
+      return new Promise((r) => setTimeout(() => r([session]), SESSIONS_MS));
+    },
     getProjects: async () => [{ id: "p", display_name: "a/p", session_count: 1 }],
     getProfiles: async () => ({ profiles: [], active_profile_id: null }),
   };
   return {
-    api: new Proxy({}, { get: (_t, k: string) => replies[k] ?? (async () => ({})) }),
+    api: new Proxy({
+      getSessionsByIds: async (ids: string[]) => {
+        calls.ids.push(ids);
+        return ids.map((id) => ({ ...session, id, title: `Updated ${id}` }));
+      },
+    } as Record<string, unknown>, { get: (t, k: string) => t[k] ?? replies[k] ?? (async () => ({})) }),
     getConfigCached: async () => ({}),
   };
 });
@@ -35,4 +44,21 @@ it("shows the session list even when refreshes arrive faster than it loads", asy
   }
   expect(screen.getByText("Loaded chat")).toBeInTheDocument();
   expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+});
+
+it("fetches only the chats that changed once the list is loaded", async () => {
+  render(<Sidebar />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  calls.all = 0;
+  await act(async () => {
+    emit("refresh", "s1");
+    await vi.advanceTimersByTimeAsync(3000);
+    emit("refresh", "s2");
+    await vi.advanceTimersByTimeAsync(3000);
+  });
+  expect(calls.all).toBe(0);
+  expect(calls.ids).toEqual([["s1"], ["s2"]]);
+  expect(screen.getByText("Updated s1")).toBeInTheDocument();
+  expect(screen.getByText("Updated s2")).toBeInTheDocument();
+  expect(screen.queryByText("Loaded chat")).not.toBeInTheDocument();
 });

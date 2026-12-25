@@ -54,10 +54,7 @@ async def _seed_message(
         "VALUES (?, ?, ?, ?, ?)",
         (msg_id, session_id, role, f'[{{"type":"text","text":"{text}"}}]', timestamp),
     )
-    await db._conn.execute(
-        "INSERT INTO messages_fts (content, session_id, message_id, role) VALUES (?, ?, ?, ?)",
-        (text, session_id, msg_id, role),
-    )
+    await db._fts_insert([(text, session_id, msg_id, role)])
     await db._conn.commit()
 
 

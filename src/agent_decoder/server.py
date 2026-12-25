@@ -47,7 +47,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response, StreamingResponse
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 from .analytics.cost import CostEngine
 from .recap_runner import generate_recap as _generate_recap
@@ -81,7 +81,7 @@ from .config import save_config
 from .db import Database
 from .editor import swap_session
 from .events_bus import EventBroadcaster
-from .models import AppConfig, Profile
+from .models import AppConfig, Profile, Session
 from .providers import register_builtins, registry
 from .reporter import export_json, export_markdown
 from .scanner import build_project_from_dir
@@ -400,6 +400,20 @@ class _PtyResizeRequest(BaseModel):
     cols: int = Field(gt=0, le=400)
 
 
+_SESSION_LIST = TypeAdapter(list[Session])
+
+
+class _RemoteGZipMiddleware(GZipMiddleware):
+    """GZip responses, except to clients on this machine."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        client = scope.get("client")
+        if client and client[0] in ("127.0.0.1", "::1"):
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
 def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     """Build and return the FastAPI application instance.
 
@@ -671,6 +685,25 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         except Exception as exc:
             print(f"Warning: skipping {session_path}: {exc}")
 
+    async def _refresh_event(db: Database, path: Path) -> dict | None:
+        """The "refresh" event for a changed file, or None if it affects nothing.
+
+        Names the session where it can, so clients refetch one row instead of
+        the whole list. Without ``session_id`` clients refetch everything.
+        """
+        event = {"type": "refresh", "path": str(path)}
+        if _is_subagent_path(path):
+            if not _state["config"].include_subagent_chats:
+                return None
+            return {
+                **event,
+                "session_id": path.parts[path.parts.index("subagents") - 1],
+            }
+        if path.exists() and registry.adapter_for_path(path) is None:
+            return None
+        session_id = await db.get_session_id_for_file(str(path))
+        return {**event, "session_id": session_id} if session_id else event
+
     async def _rescan_and_rewatch() -> None:
         """Rescan all paths and restart the watcher with updated paths."""
         # Cancel existing watcher
@@ -709,6 +742,10 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             except Exception as exc:
                 print(f"Warning: startup checkpoint failed: {exc}")
             async with Database(db_path) as db:
+                try:
+                    await db.ensure_search_index()
+                except Exception as exc:
+                    print(f"Warning: building the search index failed: {exc}")
                 await do_scan(db)
 
         asyncio.create_task(_background_scan())
@@ -755,7 +792,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                             await _scan_one(db, path)
                         except Exception as exc:
                             print(f"Warning: scan_one failed for {path}: {exc}")
-                        _bus.publish({"type": "refresh", "path": str(path)})
+                        event = await _refresh_event(db, path)
+                        if event:
+                            _bus.publish(event)
 
         _state["fanout_task"] = asyncio.create_task(_fanout_watcher_events())
 
@@ -857,7 +896,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     # Localhost-only app, so there's no network to save bytes on: default
     # compresslevel=9 was pure CPU cost blocking the event loop on large JSON
     # bodies (measured ~3.4s->~1s); level 1 keeps most of the size savings cheaply.
-    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=1)
+    # Same-machine clients skip it: compressing a 48 MB chat stalled every other
+    # request for seconds and there is no network to save bytes on.
+    app.add_middleware(_RemoteGZipMiddleware, minimum_size=1024, compresslevel=1)
 
     # Pending-session map (issue #9 fix): /api/sessions/new mints metadata into
     # this dict; the first PTY submit for that id materializes the session with
@@ -896,6 +937,16 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     _analytics_lock = asyncio.Lock()
     _analytics_state: dict = {"computed_at": 0.0, "task": None}
 
+    async def _off_loop(work):
+        """Run a CPU-heavy async read in a worker thread with its own loop, so
+        building a large response doesn't stall every other request. ``work``
+        must open its own Database."""
+        return await asyncio.to_thread(lambda: asyncio.run(work()))
+
+    async def _analytics_off_loop() -> dict:
+        async with Database(db_path) as db:
+            return await analytics_fast.compute_bundle(db._conn)
+
     async def _refresh_analytics() -> None:
         try:
             async with Database(db_path) as db:
@@ -927,7 +978,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             # the engine instead of loading 145k pydantic Message objects.
             # Verified byte-for-byte against the scanners in
             # tests/analytics/test_fast_parity.py.
-            bundle = await analytics_fast.compute_bundle(db._conn)
+            bundle = await _off_loop(_analytics_off_loop)
             _analytics_cache.clear()
             _analytics_cache.update(bundle)
             _analytics_cache_sig[0] = sig
@@ -1048,27 +1099,30 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         async with Database(db_path) as db:
             return await db.get_projects(data_sources=data_sources)
 
-    def _for_list(sessions: list) -> list:
-        """Cap titles for list rows: some are whole prompts (10k+ chars), which
-        made titles half of the session-list payload."""
-        for s in sessions:
-            if s.title:
-                s.title = s.title[:200]
-        return sessions
+    async def _session_list(**filters) -> Response:
+        """Session rows as JSON. Titles are capped: some are whole prompts (10k+
+        chars), which made titles half of the payload."""
+
+        async def work() -> bytes:
+            async with Database(db_path) as db:
+                sessions = await db.get_sessions(**filters)
+            for s in sessions:
+                if s.title:
+                    s.title = s.title[:200]
+            return _SESSION_LIST.dump_json(sessions)
+
+        return Response(await _off_loop(work), media_type="application/json")
 
     @app.get("/api/projects/{project_id}/sessions")
     async def get_project_sessions(project_id: str):
         data_sources = _state["config"].get_active_data_sources()
-        async with Database(db_path) as db:
-            return _for_list(
-                await db.get_sessions(project_id=project_id, data_sources=data_sources)
-            )
+        return await _session_list(project_id=project_id, data_sources=data_sources)
 
     @app.get("/api/sessions")
-    async def get_all_sessions():
+    async def get_all_sessions(ids: list[str] | None = Query(None)):
+        """All sessions, or just *ids* (how clients apply a live change)."""
         data_sources = _state["config"].get_active_data_sources()
-        async with Database(db_path) as db:
-            return _for_list(await db.get_sessions(data_sources=data_sources))
+        return await _session_list(data_sources=data_sources, session_ids=ids)
 
     def _pending_session_placeholder(session_id: str, pending: _PendingSession):
         """Synthesize a minimal SessionDetail for a not-yet-materialised session.
@@ -1138,7 +1192,12 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             # Hot path (no limit): bypass Pydantic — embed stored content_json /
             # usage_json strings directly into the response.
             if limit is None:
-                body = await db.get_session_detail_json_bytes(session_id)
+
+                async def build() -> bytes | None:
+                    async with Database(db_path) as own_db:
+                        return await own_db.get_session_detail_json_bytes(session_id)
+
+                body = await _off_loop(build)
                 if body is None:
                     # Session not on disk — check the pending-session map
                     # before 404'ing. A session minted by /api/sessions/new
@@ -1196,6 +1255,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
 
     @app.get("/api/dashboard")
     async def get_dashboard():
+        return await _off_loop(_dashboard)
+
+    async def _dashboard() -> dict:
         data_sources = _state["config"].get_active_data_sources()
         async with Database(db_path) as db:
             projects = await db.get_projects(data_sources)

@@ -33,6 +33,7 @@ SOLID notes:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -604,6 +605,18 @@ class Database:
                 )
                 await self._conn.commit()
 
+    async def ensure_search_index(self) -> None:
+        """Index search sorts by, so it needn't read each match's message row
+        (``timestamp`` sits after the often-huge ``content_json``). Kept out of
+        ``init_schema``: building it takes about a minute on a multi-GB index.
+        """
+        assert self._conn is not None
+        await self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_messages_id_timestamp "
+            "ON messages (id, timestamp)"
+        )
+        await self._conn.commit()
+
     async def migrate_fts_map_v1(self) -> None:
         """One-time backfill of ``messages_fts_map`` for pre-existing indexes.
 
@@ -909,7 +922,10 @@ class Database:
         await self._conn.commit()
 
     async def get_sessions(
-        self, project_id: Optional[str] = None, data_sources: Optional[list[str]] = None
+        self,
+        project_id: Optional[str] = None,
+        data_sources: Optional[list[str]] = None,
+        session_ids: Optional[list[str]] = None,
     ) -> list[Session]:
         assert self._conn is not None
         _lmr = (
@@ -927,6 +943,9 @@ class Database:
                 f"s.project_id IN (SELECT id FROM projects WHERE data_source IN ({placeholders}))"
             )
             params.extend(data_sources)
+        if session_ids is not None:
+            conditions.append(f"s.id IN ({','.join('?' * len(session_ids))})")
+            params.extend(session_ids)
         where = " AND ".join(conditions)
         # LEFT JOIN session_meta so each session row already carries any
         # server-side rename + archive/star/viewed flags on first paint.
@@ -989,6 +1008,15 @@ class Database:
         if any(m is None for m in mtimes):
             return True, None
         return True, max(mtimes)
+
+    async def get_session_id_for_file(self, file_path: str) -> Optional[str]:
+        """Return the id of the session indexed from *file_path*, or None."""
+        assert self._conn is not None
+        async with self._conn.execute(
+            "SELECT id FROM sessions WHERE file_path = ?", (file_path,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row["id"] if row else None
 
     async def get_session_file_path(self, session_id: str) -> Optional[str]:
         """Return the JSONL file path for a session, or None if not indexed."""
@@ -1306,8 +1334,13 @@ class Database:
         session_id = messages[0].session_id
 
         # Build each row once and hash it; diff against the stored hashes.
-        rows = {m.id: _message_row(m) for m in messages}
-        hashes = {mid: _row_hash(row) for mid, row in rows.items()}
+        # In a thread: a live chat is re-parsed on every change, and hashing
+        # tens of thousands of rows would stall the event loop each time.
+        def build() -> tuple[dict, dict]:
+            rows = {m.id: _message_row(m) for m in messages}
+            return rows, {mid: _row_hash(row) for mid, row in rows.items()}
+
+        rows, hashes = await asyncio.to_thread(build)
 
         async with self._conn.execute(
             "SELECT id, content_hash FROM messages WHERE session_id = ?",
@@ -1530,7 +1563,9 @@ class Database:
             "git_branch": srow["git_branch"],
             "is_worktree": bool(srow["is_worktree"]),
             "is_fork": bool(srow["is_fork"]) if "is_fork" in srow.keys() else False,
-            "is_subagent": bool(srow["is_subagent"]) if "is_subagent" in srow.keys() else False,
+            "is_subagent": bool(srow["is_subagent"])
+            if "is_subagent" in srow.keys()
+            else False,
             "permission_mode": srow["permission_mode"],
             "provider": srow["provider"] if "provider" in srow.keys() else "claude",
             "last_message_role": srow["last_message_role"],
@@ -1822,7 +1857,7 @@ class Database:
             pq,
             role="f.role",
             project="s.project_id",
-            session="f.session_id",
+            session="fm.session_id",
             ts="m.timestamp",
         )
         eph_extra, eph_fp = filter_sql(
@@ -1835,23 +1870,29 @@ class Database:
         proj_clause = " AND s.project_id = ?" if project_id is not None else ""
         proj_params: list = [project_id] if project_id is not None else []
 
+        # Pick the newest matches from small tables first; only those rows then
+        # pay for snippet(), which reads the whole message text.
         msg_sql = f"""
+            WITH top AS MATERIALIZED (
+                SELECT f.rowid AS fts_rowid, fm.session_id, fm.message_id,
+                       s.title AS session_title, s.project_id, m.timestamp
+                FROM messages_fts f
+                JOIN messages_fts_map fm ON fm.fts_rowid = f.rowid
+                JOIN sessions s ON s.id = fm.session_id
+                JOIN messages m ON m.id = fm.message_id
+                WHERE messages_fts MATCH ?{proj_clause}{msg_extra}
+                ORDER BY m.timestamp DESC
+                LIMIT ?
+            )
             SELECT
                 snippet(messages_fts, 0, '<b>', '</b>', '...', 20) AS snippet,
-                f.session_id,
-                f.message_id,
-                f.role,
-                s.title AS session_title,
-                s.project_id,
-                m.timestamp
-            FROM messages_fts f
-            JOIN sessions s ON s.id = f.session_id
-            JOIN messages m ON m.id = f.message_id
-            WHERE messages_fts MATCH ?{proj_clause}{msg_extra}
-            ORDER BY m.timestamp DESC
-            LIMIT ?
+                top.session_id, top.message_id, messages_fts.role,
+                top.session_title, top.project_id, top.timestamp
+            FROM top JOIN messages_fts ON messages_fts.rowid = top.fts_rowid
+            WHERE messages_fts MATCH ?
+            ORDER BY top.timestamp DESC
         """
-        msg_params = (pq.match, *proj_params, *msg_fp, fetch_size)
+        msg_params = (pq.match, *proj_params, *msg_fp, fetch_size, pq.match)
 
         async with self._conn.execute(msg_sql, msg_params) as cursor:
             msg_rows = await cursor.fetchall()

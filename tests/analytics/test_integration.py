@@ -164,3 +164,34 @@ async def test_session_list_caps_long_titles():
         ) as client:
             rows = (await client.get("/api/sessions")).json()
     assert [len(r["title"]) for r in rows] == [200]
+
+
+async def test_session_list_can_return_only_named_sessions():
+    from agent_decoder.config import load_config
+    from agent_decoder.server import create_app
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "test.db"
+        session_id = await _seed_db(db_path)
+        app = create_app(load_config(), db_path)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            hit = await client.get("/api/sessions", params={"ids": session_id})
+            miss = await client.get("/api/sessions", params={"ids": "other"})
+    assert [r["id"] for r in hit.json()] == [session_id]
+    assert miss.json() == []
+
+
+async def test_search_sorts_from_the_index_without_reading_message_rows():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "test.db"
+        await _seed_db(db_path)
+        async with Database(db_path) as db:
+            await db.ensure_search_index()
+            async with db._conn.execute(
+                "EXPLAIN QUERY PLAN SELECT m.timestamp FROM messages_fts_map fm "
+                "JOIN messages m ON m.id = fm.message_id"
+            ) as cur:
+                plan = " ".join([r["detail"] for r in await cur.fetchall()])
+    assert "COVERING INDEX idx_messages_id_timestamp" in plan

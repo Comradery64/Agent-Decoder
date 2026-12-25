@@ -554,6 +554,8 @@ export default function Sidebar() {
   const [flatLoading, setFlatLoading] = useState(false);
   // True once we've completed the initial session load — refreshes should not show a spinner
   const flatLoadedRef = useRef(false);
+  const flatSessionsRef = useRef(flatSessions);
+  flatSessionsRef.current = flatSessions;
 
   const sessionListRef = useRef<React.ComponentRef<typeof OverlayScrollbarsComponent>>(null);
 
@@ -816,10 +818,39 @@ export default function Sidebar() {
 
   // SSE refresh — update both projects and sessions directly without showing spinners
   useEffect(() => {
-    return on("refresh", coalesce(() => Promise.all([
-      api.getProjects().then(setProjects).catch(() => {}),
-      api.getAllSessions().then(setFlatSessions).catch(() => {}),
-    ]), 2_000));
+    const changed = new Set<string>();
+    let all = false;
+    const refetch = coalesce(async () => {
+      const ids = [...changed];
+      // A long id list costs more than the full one (and a very long URL).
+      const full = all || ids.length > 50;
+      changed.clear();
+      all = false;
+      if (!full) {
+        const rows = await api.getSessionsByIds(ids);
+        const byId = new Map(rows.map((s) => [s.id, s]));
+        const isNew = rows.some((s) => !flatSessionsRef.current.some((p) => p.id === s.id));
+        setFlatSessions((prev) => {
+          const kept = prev.map((s) => {
+            const next = byId.get(s.id);
+            byId.delete(s.id);
+            return next ?? s;
+          });
+          return [...byId.values(), ...kept];
+        });
+        if (isNew) await api.getProjects().then(setProjects);
+        return;
+      }
+      await Promise.all([
+        api.getProjects().then(setProjects).catch(() => {}),
+        api.getAllSessions(true).then(setFlatSessions).catch(() => {}),
+      ]);
+    }, 2_000);
+    return on("refresh", (id) => {
+      if (id && flatLoadedRef.current) changed.add(id);
+      else all = true;
+      refetch();
+    });
   }, []);
 
   // Optimistic delete — drop rows from the flat list the instant the user
@@ -895,10 +926,13 @@ export default function Sidebar() {
   // Shift-click range select for the flat/archive list: a plain click moves
   // the anchor; a shift-click selects everything between the anchor and the
   // clicked row (inclusive), added to whatever's already selected.
+  // Read through a ref: a handler that changed with the list would redraw every row.
+  const sortedFlatSessionsRef = useRef(sortedFlatSessions);
+  sortedFlatSessionsRef.current = sortedFlatSessions;
   const handleToggleSessionSelected = useCallback(
     (id: string, shiftKey: boolean) => {
       if (shiftKey && selectionAnchorId) {
-        const ids = sortedFlatSessions.map((s) => s.id);
+        const ids = sortedFlatSessionsRef.current.map((s) => s.id);
         const anchorIdx = ids.indexOf(selectionAnchorId);
         const targetIdx = ids.indexOf(id);
         if (anchorIdx !== -1 && targetIdx !== -1) {
@@ -911,7 +945,7 @@ export default function Sidebar() {
       toggleSessionSelected(id);
       setSelectionAnchorId(id);
     },
-    [selectionAnchorId, sortedFlatSessions, selectedSessionIds, setSelectedSessionIds, toggleSessionSelected, setSelectionAnchorId]
+    [selectionAnchorId, selectedSessionIds, setSelectedSessionIds, toggleSessionSelected, setSelectionAnchorId]
   );
 
   const toggleProject = (projectId: string) => {

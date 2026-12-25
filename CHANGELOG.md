@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- A live change now refetches only the chat that changed, instead of the whole
+  session list and every open chat; components showing one chat share a request.
+- Search no longer reads every matching message to pick the newest 50.
+- Large responses are built off the event loop, so one huge chat can't stall the
+  rest of the app, and a multi-GB WAL no longer delays startup.
 - Workflow sub-agent transcripts (`subagents/workflows/*/agent-*.jsonl`) no longer overwrite their parent session's title or delete its messages. Workflow journals and job timelines are no longer parsed as sessions.
 - The page no longer sticks on "Loading…" while agents are running. Live-update refetches used to overlap and cancel each other faster than a large index could answer; they now run one at a time.
 - Dashboard analytics no longer re-aggregate the whole index on every session change; a cached result is served and refreshed in the background at most every 5 minutes.

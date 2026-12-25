@@ -1,6 +1,6 @@
 type AppEventMap = {
   "config-updated": import("../api/types").AppConfig;
-  "refresh": void;
+  "refresh": string | undefined; // the one sessionId that changed; undefined = anything may have
   "rename": { id: string; title: string };
   "star": string;          // sessionId
   "archive": string;       // sessionId

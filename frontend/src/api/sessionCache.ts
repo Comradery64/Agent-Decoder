@@ -44,6 +44,27 @@ export function fetchSession(
   return p;
 }
 
+const _refreshing = new Map<string, Promise<SessionDetail>>();
+
+/**
+ * Refetch after a change. Several components show the same session and all
+ * react to one refresh event, so they share one request. Never joins a
+ * fetchSession() already in flight: that one may predate the change.
+ */
+export function refetchSession(
+  id: string,
+  fetcher: (id: string) => Promise<SessionDetail>,
+): Promise<SessionDetail> {
+  const existing = _refreshing.get(id);
+  if (existing) return existing;
+  invalidateCached(id);
+  const p = fetcher(id)
+    .then((d) => { setCached(id, d); return d; })
+    .finally(() => { _refreshing.delete(id); });
+  _refreshing.set(id, p);
+  return p;
+}
+
 export function prefetch(id: string, fetcher: (id: string) => Promise<SessionDetail>): void {
   if (_cache.has(id) || _inflight.has(id)) return;
   fetchSession(id, fetcher).catch(() => {});

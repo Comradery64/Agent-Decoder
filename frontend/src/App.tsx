@@ -161,7 +161,7 @@ export default function App() {
 
   useEffect(() => {
     const es = createEventSource({
-      onRefresh: () => emit("refresh", undefined),
+      onRefresh: (sessionId) => emit("refresh", sessionId),
       // A brand-new Codex chat just adopted its real rollout id (the live
       // driver was re-keyed in place server-side). Refresh the list, and if
       // we're viewing the placeholder, follow it to the real session.

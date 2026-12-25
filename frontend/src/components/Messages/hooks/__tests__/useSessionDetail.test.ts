@@ -201,6 +201,37 @@ describe("useSessionDetail — live refresh reconciliation", () => {
     });
   });
 
+  it("shares one request between components showing the same session", async () => {
+    const getSession = vi.spyOn(api, "getSession")
+      .mockResolvedValue(makeDetailWithText("sess-shared", "Shared", "hi"));
+    vi.spyOn(api, "ptyEphemerals").mockResolvedValue([]);
+    const a = renderHook(() => useSessionDetail("sess-shared"));
+    const b = renderHook(() => useSessionDetail("sess-shared"));
+    await waitFor(() => expect(b.result.current.detail?.title).toBe("Shared"));
+    getSession.mockClear();
+    getSession.mockResolvedValue(makeDetailWithText("sess-shared", "Renamed", "hi"));
+
+    act(() => { emit("refresh", "sess-shared"); });
+    await waitFor(() => {
+      expect(a.result.current.detail?.title).toBe("Renamed");
+      expect(b.result.current.detail?.title).toBe("Renamed");
+    });
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores refreshes that name another session", async () => {
+    const getSession = vi.spyOn(api, "getSession")
+      .mockResolvedValue(makeDetailWithText("sess-mine", "Mine", "hi"));
+    vi.spyOn(api, "ptyEphemerals").mockResolvedValue([]);
+    const { result } = renderHook(() => useSessionDetail("sess-mine"));
+    await waitFor(() => expect(result.current.detail?.title).toBe("Mine"));
+
+    act(() => { emit("refresh", "sess-other"); });
+    expect(getSession).toHaveBeenCalledTimes(1);
+    act(() => { emit("refresh", "sess-mine"); });
+    expect(getSession).toHaveBeenCalledTimes(2);
+  });
+
   it("runs back-to-back refreshes one at a time and ends on the newest response", async () => {
     // Simulates the streaming case: two "refresh" events fire back to back
     // (fast file-watcher churn). The second must wait for the first, so an

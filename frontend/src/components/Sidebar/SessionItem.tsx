@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { memo, useState, useRef, useEffect, useCallback } from "react";
 import type { RunnerStatus, Session } from "../../api/types";
 import { api } from "../../api/client";
 import { useAppStore } from "../../store";
@@ -62,7 +62,16 @@ interface SessionItemProps {
   onToggleSelect?: (id: string, shiftKey: boolean) => void;
 }
 
-export function SessionItem({ session, isActive, onClick, runnerStatus, onToggleSelect }: SessionItemProps) {
+// The sidebar re-renders on every status poll and live update; redraw only rows
+// whose own data changed. `onClick` is left out because callers pass a new
+// closure each time that depends on nothing but the session.
+export const SessionItem = memo(SessionItemRow, (a, b) =>
+  a.session === b.session &&
+  a.isActive === b.isActive &&
+  a.runnerStatus?.busy === b.runnerStatus?.busy &&
+  a.onToggleSelect === b.onToggleSelect);
+
+function SessionItemRow({ session, isActive, onClick, runnerStatus, onToggleSelect }: SessionItemProps) {
   const [hovered, setHovered] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null);

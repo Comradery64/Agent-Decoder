@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EphemeralMessage, SessionDetail } from "../../../api/types";
 import { api } from "../../../api/client";
-import { getCached, setCached, invalidateCached, fetchSession } from "../../../api/sessionCache";
+import { getCached, setCached, invalidateCached, fetchSession, refetchSession } from "../../../api/sessionCache";
 import { type Turn } from "../groupMessages";
 import { on } from "../../../utils/events";
 import { coalesce } from "../../../utils/coalesce";
@@ -82,13 +82,11 @@ export function useSessionDetail(sessionId: string) {
   // fresher one, and large chats can't pile up requests.
   useEffect(() => {
     let cancelled = false;
-    const off = on("refresh", coalesce(async () => {
+    const refetch = coalesce(async () => {
       if (cancelled) return;
-      invalidateCached(sessionId);
       try {
-        const d = await api.getSession(sessionId);
+        const d = await refetchSession(sessionId, api.getSession);
         if (cancelled) return;
-        setCached(sessionId, d);
         // A refresh means the server observed a file-system change and
         // reparsed the session. Always accept the authoritative detail:
         // title/model metadata can change after message shape stabilizes,
@@ -97,7 +95,9 @@ export function useSessionDetail(sessionId: string) {
       } catch (err) {
         logUnlessExpected404(err);
       }
-    }, 250));
+    }, 250);
+    // Other chats change constantly while agents run; only reload for this one.
+    const off = on("refresh", (id) => { if (!id || id === sessionId) refetch(); });
     return () => { cancelled = true; off(); };
   }, [sessionId]);
 

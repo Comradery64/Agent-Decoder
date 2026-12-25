@@ -47,7 +47,7 @@ export default function Runs() {
   useEffect(() => {
     setLoading(true);
     let stopped = false;
-    const refetch = coalesce(async () => { if (!stopped) await refresh(); }, 1_000);
+    const refetch = coalesce(async () => { if (!stopped) await refresh(); }, 250);
     refetch();
     const events = new EventSource("/api/events");
     events.onmessage = (event) => {

@@ -136,13 +136,26 @@ function patch<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+let _allSessions: Promise<Session[]> | null = null;
+
 export const api = {
   getRuns: (params = "") => get<import("./types").AgentRun[]>(`/api/runs${params}`),
   getRun: (id: string) => get<import("./types").AgentRun>(`/api/runs/${encodeURIComponent(id)}`),
   getProjects: () => get<Project[]>("/api/projects"),
   getProjectSessions: (projectId: string) =>
     get<Session[]>(`/api/projects/${encodeURIComponent(projectId)}/sessions`),
-  getAllSessions: () => get<Session[]>("/api/sessions"),
+  // Several views load the list at startup; they share one request. Pass
+  // `fresh` after a change, since a request in flight may predate it.
+  getAllSessions: (fresh = false) => {
+    if (_allSessions && !fresh) return _allSessions;
+    const p = get<Session[]>("/api/sessions").finally(() => {
+      if (_allSessions === p) _allSessions = null;
+    });
+    _allSessions = p;
+    return p;
+  },
+  getSessionsByIds: (ids: string[]) =>
+    get<Session[]>(`/api/sessions?${new URLSearchParams(ids.map((id) => ["ids", id]))}`),
   getSession: (sessionId: string) =>
     get<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}`),
   search: (q: string, projectId?: string, limit = 50, offset = 0) => {
@@ -355,7 +368,7 @@ export const api = {
 
 /** Handlers for the SSE event types we know about (issue #11). */
 export interface EventSourceHandlers {
-  onRefresh: () => void;
+  onRefresh: (sessionId?: string) => void;
   // Fired when the SSE stream RE-connects after a drop (e.g. the server was
   // restarted). The browser's EventSource auto-reconnects, but while it was
   // down the tab missed every refresh/meta event, so its session list and the
@@ -434,7 +447,7 @@ export interface EventSourceHandlers {
 
 /** SSE event source — dispatches events by their `type` field. */
 export function createEventSource(
-  handlersOrRefresh: EventSourceHandlers | (() => void),
+  handlersOrRefresh: EventSourceHandlers | EventSourceHandlers["onRefresh"],
 ): EventSource {
   // Back-compat: callers passing just `onRefresh` still work — preserves the
   // existing App.tsx call site contract and the older test fixtures.
@@ -448,7 +461,7 @@ export function createEventSource(
     try {
       const data = JSON.parse(e.data) as { type: string };
       if (data.type === "refresh") {
-        handlers.onRefresh();
+        handlers.onRefresh((data as { session_id?: string }).session_id);
       } else if (data.type === "session_adopted") {
         const ev = data as { type: "session_adopted"; old: string; new: string };
         if (handlers.onSessionAdopted) {
