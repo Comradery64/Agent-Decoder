@@ -698,11 +698,16 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             await db.migrate_project_id_v2()
             await db.migrate_materialize_v1()
             await db.migrate_fts_map_v1()
-            # No long-lived readers are open yet at startup, so this is the
-            # cheapest moment to TRUNCATE any WAL bloat left by a prior run.
-            await db.checkpoint()
 
         async def _background_scan() -> None:
+            # Fold in WAL bloat left by a prior run before adding to it. Not
+            # awaited by startup: copying back a multi-GB WAL takes minutes,
+            # and the server can answer reads meanwhile.
+            try:
+                async with Database(db_path) as db:
+                    await db.checkpoint()
+            except Exception as exc:
+                print(f"Warning: startup checkpoint failed: {exc}")
             async with Database(db_path) as db:
                 await do_scan(db)
 
@@ -790,12 +795,20 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         # ExecutionManager connection below lives for the whole server
         # lifetime. This dedicated short-lived connection owns no snapshot, so
         # TRUNCATE can shrink the WAL that autocheckpoint can't. Without it
-        # index.db-wal grew to ~22 GB.
-        PERIODIC_CHECKPOINT_S = 600.0
+        # index.db-wal grew to ~22 GB. A large catch-up scan can write several
+        # GB within minutes, so check often and act once the WAL is big.
+        PERIODIC_CHECKPOINT_S = 30.0
+        WAL_LIMIT_BYTES = 256 * 1024 * 1024
+        wal_path = Path(f"{db_path}-wal")
 
         async def _periodic_checkpoint() -> None:
             while True:
                 await asyncio.sleep(PERIODIC_CHECKPOINT_S)
+                try:
+                    if wal_path.stat().st_size < WAL_LIMIT_BYTES:
+                        continue
+                except FileNotFoundError:
+                    continue
                 try:
                     async with Database(db_path) as db:
                         await db.checkpoint()

@@ -305,6 +305,9 @@ class Database:
         by long-lived reader connections that never released their snapshot.
         """
         assert self._conn is not None
+        # PASSIVE first: it copies the bulk without blocking writers, so the
+        # write lock TRUNCATE takes is held only for whatever is left.
+        await self._conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
         await self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     # -----------------------------------------------------------------------
