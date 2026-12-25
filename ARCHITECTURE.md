@@ -62,18 +62,25 @@ flowchart LR
 1. User clicks a session in the sidebar.
 2. The frontend router (`frontend/src/router.ts`) updates the URL hash to
    `#/chat/<session_id>` and `App.tsx` reacts to the route change.
-3. `frontend/src/api/client.ts` issues `GET /api/sessions/<session_id>`.
-4. The FastAPI route (`src/agent_decoder/server.py`) calls `Database.get_session_detail`
+3. `frontend/src/api/sessionCache.ts` requests the newest messages first
+   (`GET /api/sessions/<session_id>?limit=150`). If the chat is longer,
+   `total_message_count` is set and the whole chat is fetched behind it.
+   Components subscribe to the cache and share these requests.
+4. The FastAPI route (`src/agent_decoder/server.py`) calls `Database.get_session_detail_json_bytes`
    (`src/agent_decoder/db.py`), which reads the session row and its messages
    from SQLite.
 5. If the JSONL file's mtime has changed since the last index update, the
    server re-parses the file via `parse_session` (`src/agent_decoder/parser.py`)
-   and upserts the new messages back into SQLite before returning.
+   and upserts the new messages back into SQLite before returning. A request
+   for part of a long chat skips this and answers from the index.
 6. The route returns a `SessionDetail` JSON document; the React `ChatView`
    component renders markdown, tool-use, thinking, and sidechain blocks.
 7. While the session is open, `/api/events` (SSE) pushes `{"type": "refresh"}`
-   payloads whenever the watcher sees the underlying JSONL change. The
-   frontend re-fetches and updates in place.
+   payloads whenever the watcher sees a JSONL change, with a `session_id` when
+   it knows which session changed. The frontend then re-fetches only that
+   sidebar row (`/api/sessions?ids=`) and, if the chat is open, its last 50
+   messages, which `spliceTail` joins to what it has. Without a `session_id`,
+   or if the pieces don't line up, it re-fetches everything.
 
 ## Key directories
 
@@ -156,14 +163,25 @@ See [`SECURITY.md`](SECURITY.md) for the disclosure process and full scope.
 - **In-memory session-detail cache.** Hot sessions stay in a small LRU on the
   server so repeated fetches don't re-query SQLite.
 - **FTS5 search.** Full-text search uses SQLite's FTS5 virtual table, which
-  gives sub-millisecond query times across tens of thousands of messages.
+  finds matches in milliseconds. `idx_messages_id_timestamp` lets the newest
+  matches be picked without reading message rows; it is built once in the
+  background after startup.
 - **Streaming SSE.** Live updates use a single long-lived `EventSource`
-  connection per browser tab; payloads are tiny (`{"type": "refresh"}`).
+  connection per browser tab; payloads are tiny. Refetches go through
+  `utils/coalesce.ts`, so they never overlap.
+- **Event loop stays free.** Large or CPU-heavy responses are built with
+  `_off_loop` in `server.py`, and `lsof`/`pgrep` run in threads. Blocking the loop
+  stalls every open page.
+- **Bounded WAL.** The WAL is folded back whenever it passes 256 MB. The startup
+  checkpoint and scan run only after startup, because a startup write that can't
+  get the lock aborts the launch.
+- **Bounded rendering.** A chat draws its newest 12 turns and adds older ones on
+  scroll; the sidebar draws 150 rows at a time.
 - **Lazy frontend chunks.** Heavy components (ChatView, Analytics, Dashboard,
   FileViewer, SearchOverlay, SettingsModal) are `React.lazy`-loaded and
   pre-warmed in the background after first paint.
 - **GZip middleware.** FastAPI compresses JSON responses over a few hundred
-  bytes, which keeps session-detail payloads small on large conversations.
+  bytes for remote clients. Clients on the same machine get them uncompressed.
 
 ### Shared interactive execution
 
