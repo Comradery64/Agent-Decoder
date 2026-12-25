@@ -6,8 +6,25 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- Search shows each chat once, with its newest match and a button for the rest
+  (`by_session` on `GET /api/search`). Previews no longer show raw Markdown.
+- Runs cards show the chat's title, folder and a plain-language status. Filters and
+  paging are hidden when there is nothing to filter or page.
+- New task says which folder it will run in and puts the cursor in the message box.
+- Removed the "is AI and can make mistakes" footer.
+
 ### Fixed
 
+- Editing or deleting a message no longer empties the edited chat in the app. The
+  backup copy reused the message ids, so the index moved the messages to it.
+- Edits to messages far back in a long chat show at once.
+- Split view shrinks the terminal text to fit instead of cutting off its left side.
+- Chat titles skip wrapper tags such as `<pasted_content>`; existing titles are
+  corrected once, and those chats are no longer re-read on every launch.
+- The port and idle-minutes fields in Settings can be cleared and retyped.
+- Quitting during a request no longer prints a traceback.
 - A live change now refetches only the chat that changed, instead of the whole
   session list and every open chat; components showing one chat share a request.
 - With a chat open, the ownership poll no longer loads the whole chat or blocks
