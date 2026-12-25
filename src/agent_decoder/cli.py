@@ -10,7 +10,7 @@ Commands:
 
 Global options:
   --path PATH       Add an extra scan path (repeatable, appended to config paths)
-  --port PORT       Override port (default: 4242)
+  --port PORT       Override port (default: 7464)
   --host HOST       Bind host (default: 127.0.0.1)
   --expose          Bind to 0.0.0.0 with a security warning
   --no-open         Don't open browser on startup
@@ -55,7 +55,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--port",
         type=int,
         default=None,
-        help="Override the listening port (default from config, fallback 4242)",
+        help="Override the listening port (default from config, fallback 7464)",
     )
     parser.add_argument(
         "--host",

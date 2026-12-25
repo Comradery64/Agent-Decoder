@@ -47,7 +47,7 @@ uv tool install git+https://github.com/Comradery64/Agent-Decoder.git
 # or:
 pipx install git+https://github.com/Comradery64/Agent-Decoder.git
 
-ring                 # opens http://localhost:4242
+ring                 # opens http://localhost:7464
 
 # update later — re-pull the latest from main (git installs need --force;
 # plain `upgrade`/`reinstall` won't fetch new commits):
@@ -168,7 +168,7 @@ git fetch origin && git reset --hard origin/main
 | Flag | Description | Default |
 |------|-------------|---------|
 | `--path PATH` | Add a scan path (repeatable) | auto-detected |
-| `--port PORT` | Override the listening port | `4242` |
+| `--port PORT` | Override the listening port | `7464` |
 | `--host HOST` | Bind host | `127.0.0.1` |
 | `--expose` | Bind to `0.0.0.0` (accessible on the local network) | off |
 | `--no-open` | Don't open the browser on startup | opens browser |
@@ -213,7 +213,7 @@ or directly:
   "data_paths": ["~/.claude"],
   "theme": "system",
   "auto_open_browser": true,
-  "port": 4242,
+  "port": 7464,
   "edit_enabled": false
 }
 ```
