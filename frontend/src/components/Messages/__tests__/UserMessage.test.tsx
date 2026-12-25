@@ -9,6 +9,7 @@ vi.mock("../../../api/client", () => ({
   api: {
     patchMessage: vi.fn().mockResolvedValue({ ok: true }),
     deleteMessage: vi.fn().mockResolvedValue({ ok: true }),
+    getSession: vi.fn().mockResolvedValue({ messages: [] }),
   },
 }));
 
@@ -156,6 +157,8 @@ describe("UserMessage — edit", () => {
         expect(api.patchMessage).toHaveBeenCalledWith("msg_001", [
           { type: "text", text: "Hello, Claude!" },
         ]);
+        // The whole chat, not a tail the edited message may be outside of.
+        expect(vi.mocked(api.getSession).mock.lastCall).toEqual(["sess_x"]);
         expect(refreshed).toBe(true);
       });
     } finally {
@@ -197,6 +200,7 @@ describe("UserMessage — delete", () => {
 
       await waitFor(() => {
         expect(api.deleteMessage).toHaveBeenCalledWith("msg_001");
+        expect(vi.mocked(api.getSession).mock.lastCall).toEqual(["sess_y"]);
         expect(refreshed).toBe(true);
       });
     } finally {

@@ -16,7 +16,7 @@ const POLL_MS = 5000;
 // to confirm status flipped to "ours" or back to "idle").
 //
 // Why a separate hook (not folded into useSessionDetail): the session
-// detail hook is event-driven (refresh / session-mutated), not a
+// detail hook is event-driven (refresh), not a
 // poller. Conflating the two would push polling cadence onto code
 // paths that don't need it (every chat input keystroke triggers a
 // session-detail revalidation).

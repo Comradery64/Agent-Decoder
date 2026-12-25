@@ -4,6 +4,7 @@ import type { Message, ImageBlock, TextBlock as TextBlockType } from "../../api/
 import { TextBlock } from "./TextBlock";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { api } from "../../api/client";
+import { reloadSession } from "../../api/sessionCache";
 import { emit } from "../../utils/events";
 import { useProviderTheme } from "../ChatView/ProviderThemeContext";
 
@@ -348,6 +349,7 @@ function UserMessageView({ message }: UserMessageProps) {
   async function saveEdit(text: string) {
     await api.patchMessage(message.id, [{ type: "text", text }]);
     setEditing(false);
+    reloadSession(message.session_id, api.getSession);
     emit("refresh", undefined);
   }
 
@@ -356,6 +358,7 @@ function UserMessageView({ message }: UserMessageProps) {
     try {
       await api.deleteMessage(message.id);
       setConfirmDelete(false);
+      reloadSession(message.session_id, api.getSession);
       emit("refresh", undefined);
     } catch (e) {
       const msg = (e as Error).message || "Delete failed";

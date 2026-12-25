@@ -140,6 +140,16 @@ export function refetchSession(id: string, fetcher: Fetcher): Promise<SessionDet
   return p;
 }
 
+/**
+ * Reload the whole chat after an edit or delete: it can touch a message further
+ * back than the tail a normal refresh fetches. Drops any full load already in
+ * flight, which may predate the change.
+ */
+export function reloadSession(id: string, fetcher: Fetcher): void {
+  _full.delete(id);
+  loadFull(id, fetcher);
+}
+
 /** Warm the cache on hover: just enough to paint the chat instantly. */
 export function prefetch(id: string, fetcher: Fetcher): void {
   loadTail(id, fetcher).catch(() => {});

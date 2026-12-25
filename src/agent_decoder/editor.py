@@ -25,6 +25,14 @@ import uuid as _uuid_mod
 from datetime import datetime, timezone
 from pathlib import Path
 
+_ID_KEYS = (
+    "uuid",
+    "parentUuid",
+    "logicalParentUuid",
+    "leafUuid",
+    "sourceToolAssistantUUID",
+)
+
 
 def swap_session(
     original_path: Path,
@@ -66,6 +74,11 @@ def swap_session(
             # Restamp sessionId references so the backup has its own unique ID.
             if "sessionId" in rec:
                 rec["sessionId"] = backup_id
+            # Message ids are unique across the index, so a backup that kept them
+            # would take the messages away from the edited chat.
+            for key in _ID_KEYS:
+                if rec.get(key):
+                    rec[key] = str(_uuid_mod.uuid5(_uuid_mod.UUID(backup_id), rec[key]))
             # Prepend "[original] " to the title so the sidebar is readable.
             if rec.get("type") == "custom-title" and rec.get("customTitle"):
                 rec["customTitle"] = f"[original] {rec['customTitle']}"

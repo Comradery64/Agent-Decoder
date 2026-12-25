@@ -6,6 +6,7 @@ import { ThoughtChain } from "./ThoughtChain";
 import { pairToolBlocks, type PairedBlock } from "./pairToolBlocks";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { api } from "../../api/client";
+import { reloadSession } from "../../api/sessionCache";
 import { emit } from "../../utils/events";
 import { useProviderTheme } from "../ChatView/ProviderThemeContext";
 
@@ -311,6 +312,7 @@ function AssistantTurnView({ messages, model }: AssistantMessageProps) {
   async function saveEdit(text: string) {
     await api.patchMessage(primaryId, [{ type: "text", text }]);
     setEditing(false);
+    reloadSession(messages[0].session_id, api.getSession);
     emit("refresh", undefined);
   }
 
@@ -319,6 +321,7 @@ function AssistantTurnView({ messages, model }: AssistantMessageProps) {
     try {
       await api.deleteMessage(primaryId);
       setConfirmDelete(false);
+      reloadSession(messages[0].session_id, api.getSession);
       emit("refresh", undefined);
     } catch (e) {
       const msg = (e as Error).message || "Delete failed";

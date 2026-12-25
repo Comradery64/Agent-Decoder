@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EphemeralMessage, SessionDetail } from "../../../api/types";
 import { api } from "../../../api/client";
-import { getCached, setCached, invalidateCached, fetchSession, refetchSession, subscribeSession } from "../../../api/sessionCache";
+import { getCached, fetchSession, refetchSession, subscribeSession } from "../../../api/sessionCache";
 import { type Turn } from "../groupMessages";
 import { on } from "../../../utils/events";
 import { coalesce } from "../../../utils/coalesce";
@@ -94,17 +94,6 @@ export function useSessionDetail(sessionId: string) {
     // Other chats change constantly while agents run; only reload for this one.
     const off = on("refresh", (id) => { if (!id || id === sessionId) refetch(); });
     return () => { cancelled = true; off(); };
-  }, [sessionId]);
-
-  // Listen for explicit mutations (edit/delete)
-  useEffect(() => {
-    return on("session-mutated", (mutatedId) => {
-      if (mutatedId !== sessionId) return;
-      invalidateCached(sessionId);
-      api.getSession(sessionId).then((d) => {
-        setCached(sessionId, d);
-      }).catch(logUnlessExpected404);
-    });
   }, [sessionId]);
 
   // Refetch ephemerals as soon as a /btw input row exists. The response may

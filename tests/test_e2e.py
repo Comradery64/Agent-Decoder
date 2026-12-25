@@ -968,14 +968,24 @@ class TestMessageMutations:
         client, tmp_path = edit_client
         await client.delete(f"/api/messages/{SIMPLE_USER_MSG_ID}")
         backup = list(tmp_path.glob("*.bak.*.jsonl"))[0]
-        import json as _json
+        assert "Write me a greeting function." in backup.read_text()
 
-        uuids = {
-            _json.loads(line).get("uuid")
-            for line in backup.read_text().splitlines()
-            if line.strip()
-        } - {None}
-        assert SIMPLE_USER_MSG_ID in uuids
+    async def test_backup_does_not_take_messages_from_edited_chat(self, edit_client):
+        """Message ids are unique in the index; the backup needs its own."""
+        from agent_decoder.parser import parse_session
+
+        client, tmp_path = edit_client
+        await client.patch(
+            f"/api/messages/{SIMPLE_USER_MSG_ID}",
+            json={"content_blocks": [{"type": "text", "text": "patched"}]},
+        )
+        backup = next(tmp_path.glob("*.bak.*.jsonl"))
+        _, saved = parse_session(backup)
+        _, edited = parse_session(tmp_path / SIMPLE_JSONL.name)
+        assert len(saved) == len(edited)
+        assert not {m.id for m in saved} & {m.id for m in edited}
+        ids = {m.id for m in saved}
+        assert all(m.parent_id in ids for m in saved if m.parent_id)
 
     # -- PATCH happy path — swap model --------------------------------------
 

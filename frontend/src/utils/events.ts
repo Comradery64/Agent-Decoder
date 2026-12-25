@@ -4,7 +4,6 @@ type AppEventMap = {
   "rename": { id: string; title: string };
   "star": string;          // sessionId
   "archive": string;       // sessionId
-  "session-mutated": string; // sessionId
   "sessions-removed": string[]; // sessionIds removed optimistically (delete) — drop from lists immediately, server reconciles via "refresh"
   // PTY input watchdog signals — drive the "Thinking" indicator's
   // hide/error states without blind timers.

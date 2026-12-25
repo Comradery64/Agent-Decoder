@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { SessionDetail } from "../types";
-import { fetchSession, getCached, refetchSession, spliceTail, subscribeSession } from "../sessionCache";
+import { fetchSession, getCached, refetchSession, reloadSession, spliceTail, subscribeSession } from "../sessionCache";
 
 const chat = (id: string, from: number, to: number, total?: number, updated = "1") => ({
   id, updated_at: updated, total_message_count: total,
@@ -50,4 +50,20 @@ it("keeps a live change that lands while the whole chat is loading", async () =>
   await refetchSession("race", async () => chat("race", 8, 11, 11, "2"));
   deliver(chat("race", 0, 10));
   await vi.waitFor(() => expect(ids(getCached("race"))).toEqual(ids(chat("race", 0, 11))));
+});
+
+it("shows an edit further back than the refreshed tail", async () => {
+  let edited = false;
+  const fetcher = async (_id: string, limit?: number) => {
+    const d = chat("edit", limit ? 7 : 0, 10, limit ? 10 : undefined);
+    if (edited && !limit) d.messages[1] = { ...d.messages[1], model: "edited" };
+    return d;
+  };
+  await fetchSession("edit", fetcher);
+  await vi.waitFor(() => expect(getCached("edit")?.messages).toHaveLength(10));
+  edited = true;
+  await refetchSession("edit", fetcher);
+  expect(getCached("edit")?.messages[1].model).toBeUndefined();
+  reloadSession("edit", fetcher);
+  await vi.waitFor(() => expect(getCached("edit")?.messages[1].model).toBe("edited"));
 });
