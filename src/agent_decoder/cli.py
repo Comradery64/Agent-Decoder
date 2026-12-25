@@ -211,6 +211,22 @@ def _configure_agent_decoder_logging(level_name: str) -> None:
     logger.propagate = False
 
 
+def _exit_now(code: int) -> None:
+    """Exit without joining threads. A scan or database thread that is still busy
+    otherwise keeps the process alive, writing to the index, after its port closed.
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
+
+
+class _Server(uvicorn.Server):
+    async def shutdown(self, sockets=None) -> None:
+        self.config.app.state.close_event_streams()
+        await super().shutdown(sockets)  # includes the app's own cleanup
+        _exit_now(0)
+
+
 def _run_dashboard(args: argparse.Namespace, config) -> None:
     """Launch the web UI with uvicorn."""
     _configure_agent_decoder_logging(args.log_level)
@@ -247,7 +263,19 @@ def _run_dashboard(args: argparse.Namespace, config) -> None:
         threading.Thread(target=_open_browser, daemon=True).start()
 
     print(f"Agent Decoder running at http://{host}:{config.port}", flush=True)
-    uvicorn.run(app, host=host, port=config.port, log_level="warning")
+    server = _Server(
+        uvicorn.Config(
+            app,
+            host=host,
+            port=config.port,
+            log_level="warning",
+            # Don't let a slow request hold up a quit.
+            timeout_graceful_shutdown=2,
+        )
+    )
+    server.run()
+    # Only reached when startup failed; _Server.shutdown() exits otherwise.
+    _exit_now(3)
 
 
 async def _force_refresh(db_path: Path) -> None:
