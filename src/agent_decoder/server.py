@@ -727,7 +727,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         async with Database(db_path) as db:
             await db.execute("PRAGMA busy_timeout=60000")  # see RunStore.initialize
             await db.init_schema()
-            await db.reset_xml_title_mtimes()
+            await db.retitle_xml_titles_v1()
             await db.reset_truncated_titles()
             await db.migrate_project_id_v2()
             await db.migrate_materialize_v1()
@@ -1245,9 +1245,16 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         project: str | None = Query(None),
         limit: int = Query(50, ge=1, le=200),
         offset: int = Query(0, ge=0),
+        by_session: bool = Query(False),
     ):
         async with Database(db_path) as db:
-            return await db.search(q, project_id=project, limit=limit, offset=offset)
+            return await db.search(
+                q,
+                project_id=project,
+                limit=limit,
+                offset=offset,
+                by_session=by_session,
+            )
 
     @app.get("/api/stats")
     async def get_stats():

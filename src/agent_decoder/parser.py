@@ -52,6 +52,20 @@ _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 # ---------------------------------------------------------------------------
 
 
+_PASTED_RE = re.compile(r"<pasted_content\b[^>]*>[\s\S]*?</pasted_content\b[^>]*>")
+_WRAPPED_RE = re.compile(r"<([a-z][a-z0-9_-]*)(?:\s[^<>]*)?>[\s\S]*?</\1(?:\s[^<>]*)?>")
+_STRAY_TAG_RE = re.compile(r"</?(?:pasted_content|image)\b[^<>]*>")
+
+
+def _title_from_text(raw: str) -> str | None:
+    """First line of what the user typed; of what they pasted if that is all."""
+    for text in (_PASTED_RE.sub("", raw), _STRAY_TAG_RE.sub("", raw)):
+        text = _STRAY_TAG_RE.sub("", _WRAPPED_RE.sub("", text)).strip()
+        if text:
+            return text.splitlines()[0].strip()
+    return None
+
+
 def _infer_title_from_messages(messages: list[Message]) -> str | None:
     """Infer a session title from the first non-meta user TextBlock.
 
@@ -67,15 +81,9 @@ def _infer_title_from_messages(messages: list[Message]) -> str | None:
     for m in messages:
         if m.role == "user" and not m.is_meta:
             for block in m.content_blocks:
-                if isinstance(block, TextBlock) and block.text.strip():
-                    text = re.sub(
-                        r"<[a-z][a-z0-9_-]*>[\s\S]*?</[a-z][a-z0-9_-]*>",
-                        "",
-                        block.text,
-                    ).strip()
-                    text = text.splitlines()[0].strip() if text else ""
-                    if text:
-                        return text
+                if isinstance(block, TextBlock):
+                    if title := _title_from_text(block.text):
+                        return title
     return None
 
 

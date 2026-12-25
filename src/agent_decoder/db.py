@@ -42,6 +42,7 @@ from typing import Optional
 
 import aiosqlite
 
+from .parser import _infer_title_from_messages
 from .query_parser import filter_sql, parse_query
 from .models import (
     ContentBlock,
@@ -668,28 +669,40 @@ class Database:
                     )
         await self._conn.commit()
 
-    async def reset_xml_title_mtimes(self) -> int:
-        """Clear file_mtime for sessions whose title contains XML tags.
+    async def retitle_xml_titles_v1(self) -> int:
+        """One-shot: re-infer titles that start with a wrapper tag.
 
-        This forces the scanner to re-parse those files on the next startup,
-        picking up the fixed title-inference logic in parser.py.
-        Returns the number of sessions reset.
+        Works from the indexed messages, so it also fixes chats whose source
+        file is gone. Returns the number of titles changed.
         """
         assert self._conn is not None
         async with self._conn.execute(
-            "SELECT id, title FROM sessions WHERE title LIKE '%<%'"
+            "SELECT 1 FROM _meta WHERE key = 'xml_titles_v1'"
         ) as cursor:
-            rows = await cursor.fetchall()
-
-        bad_ids = [row["id"] for row in rows if row["title"] and "<" in row["title"]]
-        if bad_ids:
-            placeholders = ",".join("?" * len(bad_ids))
-            await self._conn.execute(
-                f"UPDATE sessions SET file_mtime = NULL WHERE id IN ({placeholders})",
-                bad_ids,
-            )
-            await self._conn.commit()
-        return len(bad_ids)
+            if await cursor.fetchone():
+                return 0
+        async with self._conn.execute(
+            "SELECT id FROM sessions WHERE title LIKE '<%'"
+        ) as cursor:
+            ids = [row["id"] for row in await cursor.fetchall()]
+        changed = 0
+        for sid in ids:
+            async with self._conn.execute(
+                "SELECT * FROM messages WHERE session_id = ? AND role = 'user' "
+                "AND is_meta = 0 ORDER BY timestamp, rowid LIMIT 20",
+                (sid,),
+            ) as cursor:
+                messages = [_row_to_message(r) for r in await cursor.fetchall()]
+            if title := _infer_title_from_messages(messages):
+                await self._conn.execute(
+                    "UPDATE sessions SET title = ? WHERE id = ?", (title, sid)
+                )
+                changed += 1
+        await self._conn.execute(
+            "INSERT INTO _meta (key, value) VALUES ('xml_titles_v1', '1')"
+        )
+        await self._conn.commit()
+        return changed
 
     async def reset_truncated_titles(self) -> int:
         """One-shot: clear file_mtime for all sessions so titles get re-parsed.
@@ -1857,8 +1870,14 @@ class Database:
         project_id: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
+        by_session: bool = False,
     ) -> list[SearchHit]:
+        """Newest matches first; with ``by_session``, one hit per chat (its
+        newest match) carrying how many messages matched."""
         assert self._conn is not None
+        # With MAX(), SQLite takes the other columns from the newest row.
+        ts_col = "MAX({0}) AS timestamp, COUNT(*)" if by_session else "{0}, 1"
+        group = "GROUP BY {0}" if by_session else ""
 
         # Each sub-query (messages/ephemeral) is sorted by timestamp DESC
         # independently, then merged and re-sorted below. To page correctly
@@ -1895,19 +1914,22 @@ class Database:
         msg_sql = f"""
             WITH top AS MATERIALIZED (
                 SELECT f.rowid AS fts_rowid, fm.session_id, fm.message_id,
-                       s.title AS session_title, s.project_id, m.timestamp
+                       s.title AS session_title, s.project_id,
+                       {ts_col.format("m.timestamp")} AS match_count
                 FROM messages_fts f
                 JOIN messages_fts_map fm ON fm.fts_rowid = f.rowid
                 JOIN sessions s ON s.id = fm.session_id
                 JOIN messages m ON m.id = fm.message_id
                 WHERE messages_fts MATCH ?{proj_clause}{msg_extra}
-                ORDER BY m.timestamp DESC
+                {group.format("fm.session_id")}
+                ORDER BY 6 DESC
                 LIMIT ?
             )
             SELECT
                 snippet(messages_fts, 0, '<b>', '</b>', '...', 20) AS snippet,
                 top.session_id, top.message_id, messages_fts.role,
-                top.session_title, top.project_id, top.timestamp
+                top.session_title, top.project_id, top.timestamp,
+                top.match_count
             FROM top JOIN messages_fts ON messages_fts.rowid = top.fts_rowid
             WHERE messages_fts MATCH ?
             ORDER BY top.timestamp DESC
@@ -1929,6 +1951,7 @@ class Database:
                     snippet=row["snippet"],
                     timestamp=_str_to_dt(row["timestamp"]),
                     source="message",
+                    match_count=row["match_count"],
                 )
             )
 
@@ -1975,6 +1998,13 @@ class Database:
 
         # Merge: sort all hits by timestamp DESC (None timestamps sort last).
         hits.sort(key=lambda h: h.timestamp or datetime.min, reverse=True)
+        if by_session:
+            chats: dict[str, SearchHit] = {}
+            for hit in hits:
+                first = chats.setdefault(hit.session_id, hit)
+                if first is not hit:
+                    first.match_count += hit.match_count
+            hits = list(chats.values())
         return hits[offset : offset + limit]
 
     # -----------------------------------------------------------------------

@@ -344,6 +344,58 @@ class TestSearch:
         assert [h.message_id for h in page2] == ["msg-page-0002", "msg-page-0001"]
         assert [h.message_id for h in page3] == ["msg-page-0000"]
 
+    async def test_search_by_session_returns_each_chat_once(
+        self, db, sample_project, sample_session
+    ):
+        """A chat with many matches must not push other chats off the page."""
+        await db.upsert_project(sample_project)
+        other = sample_session.model_copy(update={"id": "other", "title": "Other"})
+        for s in (sample_session, other):
+            await db.upsert_session(s)
+        await db.upsert_messages(
+            [
+                Message(
+                    id=f"{sid}-{i}",
+                    session_id=sid,
+                    parent_id=None,
+                    role="user",
+                    content_blocks=[TextBlock(text=f"needle {i}")],
+                    timestamp=datetime(2026, 1, day, 10, 0, i, tzinfo=timezone.utc),
+                )
+                for sid, day, n in ((sample_session.id, 2, 5), ("other", 1, 2))
+                for i in range(n)
+            ]
+        )
+
+        hits = await db.search("needle", limit=2, by_session=True)
+
+        assert [(h.message_id, h.match_count) for h in hits] == [
+            (f"{sample_session.id}-4", 5),
+            ("other-1", 2),
+        ]
+        rest = await db.search("needle", limit=2, offset=1, by_session=True)
+        assert [h.session_id for h in rest] == ["other"]
+
+
+async def test_retitle_xml_titles_runs_once(db, sample_project, sample_session):
+    bad = '<pasted_content id="1">'
+    await db.upsert_project(sample_project)
+    await db.upsert_session(sample_session.model_copy(update={"title": bad}))
+    await db.upsert_messages(
+        [
+            Message(
+                id="m",
+                session_id=sample_session.id,
+                parent_id=None,
+                role="user",
+                content_blocks=[TextBlock(text=f"{bad}\nx\n</pasted_content>\nFix it")],
+            )
+        ]
+    )
+    assert await db.retitle_xml_titles_v1() == 1
+    assert (await db.get_session_detail(sample_session.id)).title == "Fix it"
+    assert await db.retitle_xml_titles_v1() == 0
+
 
 class TestStats:
     async def test_stats_counts(

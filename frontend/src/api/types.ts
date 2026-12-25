@@ -174,6 +174,7 @@ export interface SearchHit {
   source?: "message" | "ephemeral" | string;
   kind?: string | null;
   responds_to?: number | null;
+  match_count?: number;
 }
 
 // ---------------------------------------------------------------------------

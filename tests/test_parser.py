@@ -310,3 +310,25 @@ class TestTokenUsage:
         # User messages never carry usage regardless of fixture content
         user_msgs = [m for m in messages if m.role == "user"]
         assert all(m.usage is None for m in user_msgs)
+
+
+@pytest.mark.parametrize(
+    "text, title",
+    [
+        # Typed text wins over the paste; a lone paste is named by its content.
+        (
+            '<pasted_content id="7eb2">\nlog\n</pasted_content id="7eb2">\n\nWhy?',
+            "Why?",
+        ),
+        ('<pasted_content id="a">\nlog\n</pasted_content id="a">', "log"),
+        ('<pasted_content id="a">\ncut off', "cut off"),
+        # Wrapper tags may have attributes and nest.
+        ("<note a='1'><usage>x</usage> y</note>\nHello", "Hello"),
+        ('<image name=[Image #1] path="/x.png">', None),
+        ("Fix List<T> parsing", "Fix List<T> parsing"),
+    ],
+)
+def test_title_skips_wrapper_tags(text, title):
+    from agent_decoder.parser import _title_from_text
+
+    assert _title_from_text(text) == title

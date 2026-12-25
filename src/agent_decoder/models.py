@@ -174,6 +174,7 @@ class SearchHit(BaseModel):
     # responds_to id linking user/assistant pairs.
     kind: Optional[str] = None
     responds_to: Optional[int] = None
+    match_count: int = 1  # matching messages in this chat, when grouped by chat
 
 
 # ---------------------------------------------------------------------------
