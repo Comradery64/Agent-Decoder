@@ -669,7 +669,7 @@ class Database:
                     )
         await self._conn.commit()
 
-    async def retitle_xml_titles_v1(self) -> int:
+    async def retitle_xml_titles(self) -> int:
         """One-shot: re-infer titles that start with a wrapper tag.
 
         Works from the indexed messages, so it also fixes chats whose source
@@ -677,32 +677,32 @@ class Database:
         """
         assert self._conn is not None
         async with self._conn.execute(
-            "SELECT 1 FROM _meta WHERE key = 'xml_titles_v1'"
+            "SELECT 1 FROM _meta WHERE key = 'xml_titles_v2'"
         ) as cursor:
             if await cursor.fetchone():
                 return 0
         async with self._conn.execute(
-            "SELECT id FROM sessions WHERE title LIKE '<%'"
+            "SELECT id, provider FROM sessions WHERE title LIKE '<%'"
         ) as cursor:
-            ids = [row["id"] for row in await cursor.fetchall()]
-        changed = 0
-        for sid in ids:
+            rows = await cursor.fetchall()
+        for sid, provider in rows:
             async with self._conn.execute(
                 "SELECT * FROM messages WHERE session_id = ? AND role = 'user' "
-                "AND is_meta = 0 ORDER BY timestamp, rowid LIMIT 20",
+                "AND is_meta = 0 ORDER BY timestamp, rowid",
                 (sid,),
             ) as cursor:
                 messages = [_row_to_message(r) for r in await cursor.fetchall()]
-            if title := _infer_title_from_messages(messages):
-                await self._conn.execute(
-                    "UPDATE sessions SET title = ? WHERE id = ?", (title, sid)
-                )
-                changed += 1
+            title = _infer_title_from_messages(messages)
+            if title is None and provider == "codex":
+                title = "Codex session"  # as the Codex adapter names them
+            await self._conn.execute(
+                "UPDATE sessions SET title = ? WHERE id = ?", (title, sid)
+            )
         await self._conn.execute(
-            "INSERT INTO _meta (key, value) VALUES ('xml_titles_v1', '1')"
+            "INSERT INTO _meta (key, value) VALUES ('xml_titles_v2', '1')"
         )
         await self._conn.commit()
-        return changed
+        return len(rows)
 
     async def reset_truncated_titles(self) -> int:
         """One-shot: clear file_mtime for all sessions so titles get re-parsed.
@@ -1909,6 +1909,15 @@ class Database:
         proj_clause = " AND s.project_id = ?" if project_id is not None else ""
         proj_params: list = [project_id] if project_id is not None else []
 
+        # SQLite's planner doesn't pick this index by itself, and without it a
+        # common word reads tens of thousands of whole message rows. It is built
+        # in the background, so it may not exist yet (see ensure_search_index).
+        async with self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'idx_messages_id_timestamp'"
+        ) as cursor:
+            indexed = await cursor.fetchone()
+        ts_index = "INDEXED BY idx_messages_id_timestamp" if indexed else ""
+
         # Pick the newest matches from small tables first; only those rows then
         # pay for snippet(), which reads the whole message text.
         msg_sql = f"""
@@ -1919,7 +1928,7 @@ class Database:
                 FROM messages_fts f
                 JOIN messages_fts_map fm ON fm.fts_rowid = f.rowid
                 JOIN sessions s ON s.id = fm.session_id
-                JOIN messages m ON m.id = fm.message_id
+                JOIN messages m {ts_index} ON m.id = fm.message_id
                 WHERE messages_fts MATCH ?{proj_clause}{msg_extra}
                 {group.format("fm.session_id")}
                 ORDER BY 6 DESC

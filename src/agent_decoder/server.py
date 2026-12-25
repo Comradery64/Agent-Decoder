@@ -727,7 +727,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         async with Database(db_path) as db:
             await db.execute("PRAGMA busy_timeout=60000")  # see RunStore.initialize
             await db.init_schema()
-            await db.retitle_xml_titles_v1()
+            await db.retitle_xml_titles()
             await db.reset_truncated_titles()
             await db.migrate_project_id_v2()
             await db.migrate_materialize_v1()

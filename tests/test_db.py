@@ -367,6 +367,7 @@ class TestSearch:
             ]
         )
 
+        await db.ensure_search_index()  # must give the same answer with it
         hits = await db.search("needle", limit=2, by_session=True)
 
         assert [(h.message_id, h.match_count) for h in hits] == [
@@ -392,9 +393,9 @@ async def test_retitle_xml_titles_runs_once(db, sample_project, sample_session):
             )
         ]
     )
-    assert await db.retitle_xml_titles_v1() == 1
+    assert await db.retitle_xml_titles() == 1
     assert (await db.get_session_detail(sample_session.id)).title == "Fix it"
-    assert await db.retitle_xml_titles_v1() == 0
+    assert await db.retitle_xml_titles() == 0
 
 
 class TestStats:

@@ -82,7 +82,7 @@ export function SearchResults({ query, search, maxHeight }: {
                       flex: 1,
                     }}
                   >
-                    {hit.session_title ?? "Untitled"}
+                    {renderSnippet(hit.session_title ?? "Untitled")}
                   </span>
                 )}
                 {isChat && archived.has(hit.session_id) && <span style={badgeStyle}>archived</span>}
