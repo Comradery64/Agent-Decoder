@@ -1,0 +1,1 @@
+function e(e){if(!e)return``;let t=new Date(e),n=Date.now()-t.getTime(),r=Math.floor(n/6e4);if(r<1)return`just now`;if(r<60)return`${r}m ago`;let i=Math.floor(r/60);if(i<24)return`${i}h ago`;let a=Math.floor(i/24);return a<7?`${a}d ago`:t.toLocaleDateString(`en-US`,{month:`short`,day:`numeric`})}export{e as t};
