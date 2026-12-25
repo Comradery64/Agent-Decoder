@@ -76,7 +76,9 @@ class RunStore:
     async def initialize(self):
         if self.path is None:
             return
-        async with aiosqlite.connect(self.path) as db:
+        # Long timeout: failing here aborts the launch, and an older server still
+        # shutting down can hold the write lock for a while.
+        async with aiosqlite.connect(self.path, timeout=60) as db:
             await db.executescript(RUN_SCHEMA)
             await db.execute(
                 "UPDATE agent_runs SET state='blocked', reason='Server restarted; process not yet reobserved', provenance='server_restart', updated_at=? WHERE ended_at IS NULL",

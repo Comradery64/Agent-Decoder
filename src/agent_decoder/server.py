@@ -725,6 +725,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with Database(db_path) as db:
+            await db.execute("PRAGMA busy_timeout=60000")  # see RunStore.initialize
             await db.init_schema()
             await db.reset_xml_title_mtimes()
             await db.reset_truncated_titles()
@@ -748,7 +749,6 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                     print(f"Warning: building the search index failed: {exc}")
                 await do_scan(db)
 
-        asyncio.create_task(_background_scan())
         _state["watch_task"] = asyncio.create_task(
             watch_paths(_all_scan_roots(), _watch_queue)
         )
@@ -883,6 +883,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             await _pty_manager.initialize_runs()
             app.state.pty_manager = _pty_manager
             _pty_manager.set_native_cols(_state["config"].native_pty_cols)
+            # Last: its checkpoint and scan hold the write lock, and a startup
+            # write that times out waiting for it aborts the launch.
+            _state["scan_task"] = asyncio.create_task(_background_scan())
             try:
                 yield
             finally:
@@ -1675,7 +1678,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         empty chat as Claude.
         """
         async with Database(db_path) as db:
-            detail = await db.get_session_detail(session_id)
+            detail = await db.get_session_detail(session_id, message_limit=0)
         if detail is not None:
             return detail.provider
         async with app.state.pending_sessions_lock:
@@ -1771,7 +1774,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     async def reveal_session(session_id: str):
         """Reveal the session JSONL file in the OS file manager."""
         async with Database(db_path) as db:
-            detail = await db.get_session_detail(session_id)
+            detail = await db.get_session_detail(session_id, message_limit=0)
         if detail is None:
             raise HTTPException(status_code=404, detail="Session not found")
         file_path = Path(detail.file_path)
@@ -1789,7 +1792,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     async def open_terminal(session_id: str):
         """Open a new Terminal.app window at the session's cwd and run <binary> -r."""
         async with Database(db_path) as db:
-            detail = await db.get_session_detail(session_id)
+            detail = await db.get_session_detail(session_id, message_limit=0)
         if detail is None:
             raise HTTPException(status_code=404, detail="Session not found")
         cwd = detail.cwd
@@ -2654,7 +2657,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         jsonl_path: Path | None = None
 
         async with Database(db_path) as db:
-            detail = await db.get_session_detail(session_id)
+            detail = await db.get_session_detail(session_id, message_limit=0)
         if detail is not None:
             if bin_name is None:
                 bin_name = _derive_bin_name(detail.file_path)
@@ -2791,7 +2794,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         # The FE banner + handleSend short-circuit cover the typical path;
         # this protects against the cwd disappearing mid-session.
         async with Database(db_path) as db:
-            _detail = await db.get_session_detail(req.session_id)
+            _detail = await db.get_session_detail(req.session_id, message_limit=0)
         if _detail is not None and _detail.cwd and not _detail.cwd_exists:
             raise HTTPException(
                 status_code=410,
@@ -2994,7 +2997,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         sessions, or unknown ids), reports ``status="idle"``.
         """
         async with Database(db_path) as db:
-            detail = await db.get_session_detail(session_id)
+            detail = await db.get_session_detail(session_id, message_limit=0)
         jsonl_path = Path(detail.file_path) if detail is not None else None
         return await _pty_manager.ownership(
             session_id, jsonl_path, cwd=detail.cwd if detail else None
@@ -3012,7 +3015,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         decision: we don't escalate.
         """
         async with Database(db_path) as db:
-            detail = await db.get_session_detail(session_id)
+            detail = await db.get_session_detail(session_id, message_limit=0)
         if detail is None:
             raise HTTPException(
                 status_code=404,

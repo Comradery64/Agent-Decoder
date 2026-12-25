@@ -319,7 +319,9 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
             return None
 
     async def ownership(self, session_id, jsonl_path, *, cwd=None):
-        result = super().ownership(session_id, jsonl_path)
+        # In a thread: this shells out to lsof and pgrep (up to 2 s each), and the
+        # UI polls it every few seconds while a chat is open.
+        result = await asyncio.to_thread(super().ownership, session_id, jsonl_path)
         pid = await self.managed_pane_pid(session_id, cwd)
         if pid is not None:
             result["foreign_pids"] = [p for p in result["foreign_pids"] if p != pid]

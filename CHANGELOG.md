@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - A live change now refetches only the chat that changed, instead of the whole
   session list and every open chat; components showing one chat share a request.
+- With a chat open, the ownership poll no longer loads the whole chat or blocks
+  the server while `lsof` runs.
 - Search no longer reads every matching message to pick the newest 50.
 - Large responses are built off the event loop, so one huge chat can't stall the
   rest of the app, and a multi-GB WAL no longer delays startup.
