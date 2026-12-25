@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   messages, and a live change redraws only the messages it touched.
 - The dashboard re-reads only the recent chats that changed.
 - Search no longer reads every matching message to pick the newest 50.
+  Common words, such as "the", no longer take tens of seconds.
 - Large responses are built off the event loop, so one huge chat can't stall the
   rest of the app, and a multi-GB WAL no longer delays startup.
 - Workflow sub-agent transcripts (`subagents/workflows/*/agent-*.jsonl`) no longer overwrite their parent session's title or delete its messages. Workflow journals and job timelines are no longer parsed as sessions.
