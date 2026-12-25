@@ -741,8 +741,8 @@ class Database:
             if sid in agents:
                 continue
             async with self._conn.execute(
-                "SELECT * FROM messages WHERE session_id = ? "
-                "ORDER BY timestamp LIMIT 8",
+                "SELECT * FROM messages WHERE session_id = ? AND role = 'user' "
+                "AND is_meta = 0 ORDER BY timestamp LIMIT 8",
                 (sid,),
             ) as cursor:
                 opening = [_row_to_message(r) for r in await cursor.fetchall()]
@@ -773,15 +773,16 @@ class Database:
         self, session_id: str, title: str | None, messages: list[Message]
     ) -> bool:
         """Whether another chat ran a shell command with this chat's opening
-        words in the half minute before it began. Nothing in the files links the
-        two; a slower match is usually the user pasting a prompt they were given.
+        words just before it began. Nothing in the files links the two. Up to 30
+        seconds before, or 90 if it used tmux (the agent may sit at a startup
+        question); otherwise it is usually the user pasting a prompt they were given.
         """
         assert self._conn is not None
         opening = opening_words(messages)
         if opening is None or (title and COORDINATOR.search(title)):
             return False
         words, at = opening
-        since = _dt_to_str(at - timedelta(seconds=30))
+        since = _dt_to_str(at - timedelta(seconds=90))
         until = _dt_to_str(at + timedelta(seconds=5))
         # CROSS JOIN keeps this order: the few chats active then, then an index
         # lookup of what each did.
@@ -792,7 +793,12 @@ class Database:
             (session_id, until, since, since, until),
         ) as cursor:
             rows = await cursor.fetchall()
-        return any(runs_command_with(_row_to_message(r), words) for r in rows)
+        for row in rows:
+            message = _row_to_message(row)
+            slow = message.timestamp and at - message.timestamp > timedelta(seconds=30)
+            if runs_command_with(message, words, must_have="tmux" if slow else ""):
+                return True
+        return False
 
     async def reset_truncated_titles(self) -> int:
         """One-shot: clear file_mtime for all sessions so titles get re-parsed.

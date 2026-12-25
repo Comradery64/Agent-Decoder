@@ -1098,11 +1098,18 @@ class TestAgentChats:
         assert await db.search(word, hide_agents=True) == []
 
     @pytest.mark.parametrize(
-        "seconds, title, expected",
-        [(4, "x", True), (300, "x", False), (4, "My-Coordinator", False)],
+        "seconds, title, expected, program",
+        [
+            (4, "x", True, "claude"),
+            (60, "x", False, "claude"),
+            (60, "x", True, "tmux new -d claude"),
+            (300, "x", False, "tmux new -d claude"),
+            (4, "My-Coordinator", False, "claude"),
+            (4, "You are a worker. Tell the coordinator.", True, "claude"),
+        ],
     )
     async def test_chat_started_from_another_chats_command(
-        self, db, sample_project, seconds, title, expected
+        self, db, sample_project, seconds, title, expected, program
     ):
         from datetime import timedelta
 
@@ -1121,7 +1128,7 @@ class TestAgentChats:
             return session, [message]
 
         launch = ToolUseBlock(
-            id="t", name="Bash", input={"command": f"tmux new -d 'claude \"{prompt}\"'"}
+            id="t", name="Bash", input={"command": f"{program} '{prompt}'"}
         )
         parent = chat("parent", start, "Mine", launch, "assistant")
         child = chat(
@@ -1139,7 +1146,7 @@ class TestAgentChats:
 
     async def test_existing_chats_get_the_same_check(self, db, sample_project):
         await self.test_chat_started_from_another_chats_command(
-            db, sample_project, 4, "x", True
+            db, sample_project, 4, "x", True, "claude"
         )
         await db.execute("UPDATE sessions SET is_subagent = 0")
         assert await db.flag_agents() == 1

@@ -57,7 +57,8 @@ _WRAPPED_RE = re.compile(r"<([a-z][a-z0-9_-]*)(?:\s[^<>]*)?>[\s\S]*?</\1(?:\s[^<
 _STRAY_TAG_RE = re.compile(r"</?(?:pasted_content|image)\b[^<>]*>")
 
 
-COORDINATOR = re.compile(r"coordinator|orchestrator", re.I)
+# A name, not a title that happens to mention one.
+COORDINATOR = re.compile(r"^\S*(coordinator|orchestrator)\S*$", re.I)
 
 
 def is_agent_name(name: str | None) -> bool:
@@ -119,15 +120,17 @@ def opening_words(messages: list[Message]) -> tuple[list[str], datetime] | None:
     return None
 
 
-def runs_command_with(message: Message, words: list[str]) -> bool:
-    """Whether *message* runs a shell command containing *words* in a row."""
+def runs_command_with(message: Message, words: list[str], must_have: str = "") -> bool:
+    """Whether *message* runs a shell command containing *words* in a row, and
+    the text *must_have*."""
     wanted = f" {' '.join(words)} "
     for b in message.content_blocks:
         if b.type == "tool_use":
             command = b.input.get("command") or b.input.get("cmd") or ""
             if isinstance(command, list):
                 command = " ".join(map(str, command))
-            if wanted in f" {' '.join(_words(str(command)))} ":
+            command = str(command)
+            if must_have in command and wanted in f" {' '.join(_words(command))} ":
                 return True
     return False
 
