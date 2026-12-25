@@ -13,8 +13,8 @@ describe("Runs", () => {
     render(<Runs />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading runs");
     expect(await screen.findByText("codex · test-model")).toBeInTheDocument();
-    expect(screen.getByText(/Source chat unavailable/)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Open decoded/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/chat file is gone/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open chat/ })).not.toBeInTheDocument();
     expect(screen.getByText(row.reason)).toBeInTheDocument();
   });
   it("loads deep-link detail outside the current page and follows browser navigation", async () => {
@@ -32,7 +32,10 @@ describe("Runs", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("offline");
     vi.mocked(api.getRuns).mockResolvedValue([]);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText(/No managed runs yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No runs yet/)).toBeInTheDocument();
+    // Nothing to filter or page through.
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Provider")).not.toBeInTheDocument();
   });
   it("uses server filters, paging and confirmed-write SSE refresh", async () => {
     vi.mocked(api.getRuns).mockResolvedValue(Array.from({ length: 50 }, (_, i) => ({ ...row, id: `run-${i}` })));

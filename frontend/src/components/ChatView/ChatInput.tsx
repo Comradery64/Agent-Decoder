@@ -7,7 +7,6 @@ import {
   SendStopButton,
   SendShortcutHint,
   StashBadge,
-  ChatDisclaimer,
 } from "./ChatInputBanners";
 import { useMessageHistory } from "./hooks/useMessageHistory";
 import { useProviderTheme } from "./ProviderThemeContext";
@@ -452,8 +451,6 @@ export function ChatInput({
             </div>
           </div>
         </div>
-
-        <ChatDisclaimer />
       </div>
     </div>
   );

@@ -59,18 +59,18 @@ export default function Runs() {
   }, [refresh]);
   const filtered = !!(provider || state || project || search || page);
   return <main className="runs-page">
-    <header><h1>Runs</h1><p>Execution history across Claude and Codex.</p></header>
-    <div className="runs-filters">
+    <header><h1>Runs</h1><p>Every time Claude or Codex was started from Agent Decoder, and how it ended.</p></header>
+    {(filtered || runs.length > 0) && <div className="runs-filters">
       <label>Search<input value={search} onChange={(e) => { setPage(0); setSearch(e.target.value); }} placeholder="Branch, model, session…" /></label>
       <label>Provider<select value={provider} onChange={(e) => { setPage(0); setProvider(e.target.value); }}><option value="">All providers</option><option>claude</option><option>codex</option></select></label>
       <label>State<select value={state} onChange={(e) => { setPage(0); setState(e.target.value); }}><option value="">All states</option>{states.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>
-      <label>Project<input value={project} onChange={(e) => { setPage(0); setProject(e.target.value); }} placeholder="Project ID (exact)" /></label>
+      <label>Project<input value={project} onChange={(e) => { setPage(0); setProject(e.target.value); }} placeholder="Exact project ID" /></label>
       <button onClick={() => void refresh()}>Refresh</button>
-    </div>
+    </div>}
     {error && <p role="alert">{error} <button onClick={() => void refresh()}>Retry</button></p>}
     {loading ? <p role="status">Loading runs…</p> : <>
       {runId && (detail ? <RunDetail run={detail} /> : detailMissing ? <p role="status">Run not found. <a href="#/runs">View all runs</a></p> : null)}
-      {!error && !runs.length && <p role="status">{filtered ? "No runs match these filters." : "No managed runs yet. Open a session and attach its managed terminal to create a run. Historical chats are not automatically live runs."}</p>}
+      {!error && !runs.length && <p role="status" className="runs-empty">{filtered ? "No runs match these filters." : "No runs yet. Open a chat and switch to Native to start one."}</p>}
       <div className="runs-list">{runs.map((run) => <article key={run.id} className="run-card">
         <div className="run-card-title"><a href={`#/runs/${run.id}`}><strong>{run.provider} · {run.model || "Model unknown"}</strong></a><span className={`run-state run-state-${run.state}`}>{label(run.state)}</span></div>
         <p>{run.project_id || run.cwd || "Project unknown"} · {run.git_branch || "Branch unknown"}{run.is_worktree ? " · Worktree" : ""}</p>
@@ -78,13 +78,13 @@ export default function Runs() {
         <small>Started {time(run.created_at)} · Last observed {observation(run)}</small>
         <p><SourceLink run={run} /></p>
       </article>)}</div>
-      <nav className="runs-pagination" aria-label="Run pages"><button disabled={!page || loading} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page + 1}</span><button disabled={runs.length < 50 || loading} onClick={() => setPage(page + 1)}>Next</button></nav>
+      {(page > 0 || runs.length === 50) && <nav className="runs-pagination" aria-label="Run pages"><button disabled={!page || loading} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page + 1}</span><button disabled={runs.length < 50 || loading} onClick={() => setPage(page + 1)}>Next</button></nav>}
     </>}
   </main>;
 }
 
 function SourceLink({ run }: { run: AgentRun }) {
-  return run.source_available ? <a href={`#/chat/${run.native_session_id}`}>Open decoded chat / native terminal</a> : <span className="run-muted">Source chat unavailable; run history retained</span>;
+  return run.source_available ? <a href={`#/chat/${run.native_session_id}`}>Open chat</a> : <span className="run-muted">The chat file is gone; this record is kept</span>;
 }
 
 function RunDetail({ run }: { run: AgentRun }) {
@@ -95,6 +95,6 @@ function RunDetail({ run }: { run: AgentRun }) {
     <div className="run-card-title"><h2>Run details</h2><button onClick={() => navigateTo("/runs")}>Close details</button></div>
     <dl>{Object.entries(values).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
     <p><SourceLink run={run} /></p>
-    {!run.ended_at && <p className="run-muted">An idle prompt or process exit does not establish task success. Live state is best-effort. Check the last observation time; restart or transport loss may leave this attempt detached or unobserved.</p>}
+    {!run.ended_at && <p className="run-muted">This shows whether the session is running, not whether the task succeeded. If ring was restarted, the state may be out of date; check “Last observed”.</p>}
   </section>;
 }

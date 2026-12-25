@@ -141,23 +141,6 @@ export function StashBadge({ onClick }: { onClick: () => void }) {
   );
 }
 
-// Quiet disclaimer that sits under the chat input card.
-export function ChatDisclaimer() {
-  return (
-    <div
-      style={{
-        textAlign: "center",
-        marginTop: "10px",
-        fontSize: "12px",
-        color: "var(--text-tertiary)",
-        fontFamily: "var(--font-ui)",
-      }}
-    >
-      Agent Decoder is AI and can make mistakes. Please double-check responses.
-    </div>
-  );
-}
-
 function sendBtnStyle(active: boolean): React.CSSProperties {
   return {
     width: "32px",

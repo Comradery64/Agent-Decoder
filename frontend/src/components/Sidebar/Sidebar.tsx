@@ -4,7 +4,7 @@ import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import type { Project, Session } from "../../api/types";
 import { api } from "../../api/client";
 import { useAppStore } from "../../store";
-import { navigateTo } from "../../router";
+import { navigateTo, useRoute } from "../../router";
 import { LS, lsGetRaw, lsSetRaw } from "../../utils/localStorage";
 import { useArchivedSet, useStarredSet } from "../../utils/sessionMeta";
 import { on, emit } from "../../utils/events";
@@ -566,6 +566,7 @@ export default function Sidebar() {
 
   const openSearch = useAppStore((s) => s.openSearch);
   const sessionSortOrder = useAppStore((s) => s.sessionSortOrder);
+  const route = useRoute();
   const selectedSessionId = useAppStore((s) => s.selectedSessionId);
   const selectProject = useAppStore((s) => s.selectProject);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
@@ -1017,7 +1018,7 @@ export default function Sidebar() {
 
       {/* Nav items */}
       <div style={{ padding: "6px 0 4px", flexShrink: 0 }}>
-        <NavItem collapsed={textCollapsed} icon={<IconRuns />} label="Runs" onClick={() => navigateTo("/runs")} />
+        <NavItem collapsed={textCollapsed} icon={<IconRuns />} label="Runs" active={route.startsWith("/runs")} onClick={() => navigateTo("/runs")} />
         <NavItem collapsed={textCollapsed} icon={<IconSearch />} label="Search" shortcut="⌘K" onClick={openSearch} />
 
         {/* Starred section — only shown when there are starred sessions */}

@@ -17,6 +17,7 @@ import React from "react";
 import { api } from "../../api/client";
 import { navigateTo } from "../../router";
 import { useAppStore } from "../../store";
+import { emit } from "../../utils/events";
 import { isNativePtyFocused } from "../../utils/nativePtyFocus";
 
 /** Kick off a new session and navigate to it. Returns the new id on success.
@@ -33,7 +34,7 @@ export async function startNewSession(): Promise<string | null> {
     const currentSid = useAppStore.getState().selectedSessionId;
     if (currentSid) {
       try {
-        const detail = await api.getSession(currentSid);
+        const detail = await api.getSession(currentSid, 1);
         cwd = detail.cwd ?? undefined;
         // Inherit the current chat's provider so "+" from inside a Codex chat
         // stays Codex instead of falling back to the active (Claude) profile.
@@ -50,8 +51,7 @@ export async function startNewSession(): Promise<string | null> {
     navigateTo(`/chat/${r.session_id}`);
     return r.session_id;
   } catch {
-    // Swallow — the button shouldn't disappear if the backend is briefly down,
-    // and the user can retry. Errors are still visible in the network panel.
+    emit("toast", { message: "Couldn't start a new task. Is ring still running?", kind: "error" });
     return null;
   }
 }
