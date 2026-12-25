@@ -42,15 +42,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   and a total. The total now sums each chat's own count, so messages shared by forked
   chats count once per chat.
 - Dashboard activity, tools and files show at once after a restart: the last result is
-  kept in the index and refreshed in the background. Computing it no longer reads
-  message text, once a one-time index build (about a minute) is done.
+  kept in the index. Recomputing it reads every message, so that now happens at most
+  every 6 hours and never in the first 10 minutes after a start.
 - Search no longer reads every matching message to pick the newest 50.
   Common words, such as "the", no longer take tens of seconds.
 - Large responses are built off the event loop, so one huge chat can't stall the
   rest of the app, and a multi-GB WAL no longer delays startup.
 - Workflow sub-agent transcripts (`subagents/workflows/*/agent-*.jsonl`) no longer overwrite their parent session's title or delete its messages. Workflow journals and job timelines are no longer parsed as sessions.
 - The page no longer sticks on "Loading…" while agents are running. Live-update refetches used to overlap and cancel each other faster than a large index could answer; they now run one at a time.
-- Dashboard analytics no longer re-aggregate the whole index on every session change; a cached result is served and refreshed in the background at most every 5 minutes.
+- Dashboard analytics no longer re-aggregate the whole index on every session change; a cached result is served and refreshed in the background.
 - Session lists cap titles at 200 characters.
 
 ## [0.3.6] - 2026-11-06

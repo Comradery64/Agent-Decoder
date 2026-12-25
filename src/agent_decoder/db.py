@@ -606,31 +606,17 @@ class Database:
                 )
                 await self._conn.commit()
 
-    async def ensure_facts_index(self) -> None:
-        """Everything search ordering and the analytics need from a message
-        besides its text. Those columns sit after the often-huge
-        ``content_json``, so without this both read the whole corpus from disk.
-        Kept out of ``init_schema``: building it takes about a minute on a
-        multi-GB index.
+    async def ensure_search_index(self) -> None:
+        """Index search sorts by, so it needn't read each match's message row
+        (``timestamp`` sits after the often-huge ``content_json``). Kept out of
+        ``init_schema``: building it takes about a minute on a multi-GB index.
         """
         assert self._conn is not None
         await self._conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_messages_facts ON messages "
-            "(id, timestamp, parent_id, session_id, role, model, is_sidechain, "
-            "is_meta, input_tokens, output_tokens, cache_creation_tokens, "
-            "cache_read_tokens)"
+            "CREATE INDEX IF NOT EXISTS idx_messages_id_timestamp "
+            "ON messages (id, timestamp)"
         )
-        # Its predecessor, a prefix of the above.
-        await self._conn.execute("DROP INDEX IF EXISTS idx_messages_id_timestamp")
         await self._conn.commit()
-
-    async def has_facts_index(self) -> bool:
-        """False until the background build (see ensure_facts_index) is done."""
-        assert self._conn is not None
-        async with self._conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE name = 'idx_messages_facts'"
-        ) as cursor:
-            return await cursor.fetchone() is not None
 
     async def migrate_fts_map_v1(self) -> None:
         """One-time backfill of ``messages_fts_map`` for pre-existing indexes.
@@ -1943,10 +1929,12 @@ class Database:
 
         # SQLite's planner doesn't pick this index by itself, and without it a
         # common word reads tens of thousands of whole message rows. It is built
-        # in the background, so it may not exist yet (see ensure_facts_index).
-        ts_index = (
-            "INDEXED BY idx_messages_facts" if await self.has_facts_index() else ""
-        )
+        # in the background, so it may not exist yet (see ensure_search_index).
+        async with self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'idx_messages_id_timestamp'"
+        ) as cursor:
+            indexed = await cursor.fetchone()
+        ts_index = "INDEXED BY idx_messages_id_timestamp" if indexed else ""
 
         # Pick the newest matches from small tables first; only those rows then
         # pay for snippet(), which reads the whole message text.

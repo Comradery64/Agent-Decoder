@@ -367,7 +367,7 @@ class TestSearch:
             ]
         )
 
-        await db.ensure_facts_index()  # must give the same answer with it
+        await db.ensure_search_index()  # must give the same answer with it
         hits = await db.search("needle", limit=2, by_session=True)
 
         assert [(h.message_id, h.match_count) for h in hits] == [

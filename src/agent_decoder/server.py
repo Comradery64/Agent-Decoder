@@ -744,9 +744,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                 print(f"Warning: startup checkpoint failed: {exc}")
             async with Database(db_path) as db:
                 try:
-                    await db.ensure_facts_index()
+                    await db.ensure_search_index()
                 except Exception as exc:
-                    print(f"Warning: building the message index failed: {exc}")
+                    print(f"Warning: building the search index failed: {exc}")
                 await do_scan(db)
 
         _state["watch_task"] = asyncio.create_task(
@@ -936,9 +936,13 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     # A live agent changes the signature about once a second, and a recompute
     # joins the whole corpus, so a stale bundle is served as is and refreshed in
     # the background at most every ANALYTICS_REFRESH_S. The bundle is also saved in
-    # the index: computing it takes from seconds to a minute, too long to make the
+    # the index: computing it takes minutes on a multi-GB one, too long to make the
     # first page after a restart wait.
-    ANALYTICS_REFRESH_S = 300.0
+    # A recompute reads every message row, which can keep the disk busy for minutes
+    # and slow every other request, so it is rare and never competes with startup.
+    ANALYTICS_REFRESH_S = 6 * 3600.0
+    ANALYTICS_STARTUP_GRACE_S = 600.0
+    _started_at = time.monotonic()
     _analytics_cache: dict = {}
     _analytics_cache_sig: list = [None]  # boxed so the closure can rebind it
     _analytics_lock = asyncio.Lock()
@@ -968,13 +972,16 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                 saved = None if _analytics_cache else await db.load_analytics_bundle()
                 if saved:
                     _analytics_cache.update(saved)
-                    _analytics_state["computed_at"] = float("-inf")
+                    _analytics_state["computed_at"] = saved.get(
+                        "computed_at", time.time()
+                    )
         if _analytics_cache:
             task = _analytics_state["task"]
-            age = time.monotonic() - _analytics_state["computed_at"]
+            age = time.time() - _analytics_state["computed_at"]
             if (
                 _analytics_cache_sig[0] != sig
                 and age >= ANALYTICS_REFRESH_S
+                and time.monotonic() - _started_at >= ANALYTICS_STARTUP_GRACE_S
                 and (task is None or task.done())
             ):
                 _analytics_state["task"] = asyncio.create_task(_refresh_analytics())
@@ -995,7 +1002,7 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             _analytics_cache.clear()
             _analytics_cache.update(bundle)
             _analytics_cache_sig[0] = sig
-            _analytics_state["computed_at"] = time.monotonic()
+            _analytics_state["computed_at"] = bundle["computed_at"] = time.time()
             try:
                 await db.save_analytics_bundle(bundle)
             except Exception as exc:

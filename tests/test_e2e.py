@@ -595,7 +595,7 @@ class TestAnalyticsPrompts:
 
 
 class TestAnalyticsSurviveRestart:
-    async def test_saved_result_is_served_then_refreshed(self, tmp_path):
+    async def test_saved_result_is_served_without_recomputing(self, tmp_path):
         db_path = tmp_path / "test.db"
         await _seed_db(db_path)
 
@@ -610,15 +610,17 @@ class TestAnalyticsSurviveRestart:
         async with Database(db_path) as db:
             saved = await db.load_analytics_bundle()
             assert saved["daily"] == fresh
-            await db.save_analytics_bundle({**saved, "daily": []})
+            # Old enough to be due, but a start must not trigger the heavy read.
+            await db.save_analytics_bundle({**saved, "daily": [], "computed_at": 0})
 
         app = _make_app(db_path, config=AppConfig())  # the restart
-        assert await daily(app) == []  # the saved result, without computing
-        for _ in range(200):
-            if (got := await daily(app)) == fresh:
-                break
-            await asyncio.sleep(0.05)
-        assert got == fresh
+        with patch(
+            "agent_decoder.server.analytics_fast.compute_bundle",
+            side_effect=AssertionError("recomputed at startup"),
+        ) as compute:
+            assert await daily(app) == []
+            await asyncio.sleep(0.2)
+        compute.assert_not_called()
 
 
 class TestAnalyticsDaily:

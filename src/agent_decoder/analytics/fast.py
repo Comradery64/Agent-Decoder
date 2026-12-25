@@ -44,17 +44,7 @@ async def _rows(conn, sql: str, params: tuple = ()) -> list:
         return await cur.fetchall()
 
 
-async def _facts_index(conn) -> str:
-    """Hint for the index holding every message column used here, so no message
-    text is read. Empty until its background build is done (Database.
-    ensure_facts_index); the results are the same either way."""
-    found = await _rows(
-        conn, "SELECT 1 FROM sqlite_master WHERE name = 'idx_messages_facts'"
-    )
-    return "INDEXED BY idx_messages_facts" if found else ""
-
-
-async def _build_usage(conn, facts: str) -> None:
+async def _build_usage(conn) -> None:
     """Materialize a small per-message usage temp table in ONE scan, so the
     four usage aggregates (daily / models / prompt_stats / cache rollup)
     don't each re-scan the 145k-row messages table. The parent role/meta
@@ -64,11 +54,11 @@ async def _build_usage(conn, facts: str) -> None:
     await conn.execute("PRAGMA temp_store=MEMORY")
     await conn.execute("DROP TABLE IF EXISTS temp._usage")
     await conn.execute(
-        f"""
+        """
         CREATE TEMP TABLE _usage AS
         SELECT date(m.timestamp) AS day, m.session_id AS session_id, m.role AS role,
                m.is_sidechain AS is_sidechain, m.is_meta AS is_meta,
-               CASE WHEN m.input_tokens IS NOT NULL THEN 1 ELSE 0 END AS has_usage,
+               CASE WHEN m.usage_json IS NOT NULL THEN 1 ELSE 0 END AS has_usage,
                m.model AS model,
                COALESCE(m.input_tokens,0) AS it, COALESCE(m.output_tokens,0) AS ot,
                COALESCE(m.cache_creation_tokens,0) AS cc,
@@ -77,7 +67,7 @@ async def _build_usage(conn, facts: str) -> None:
                    AS parent_is_user,
                CASE WHEN p.id IS NOT NULL AND p.is_meta=1 THEN 1 ELSE 0 END
                    AS parent_is_meta
-        FROM messages m {facts} LEFT JOIN messages p {facts} ON m.parent_id = p.id
+        FROM messages m LEFT JOIN messages p ON m.parent_id = p.id
         """
     )
 
@@ -184,9 +174,7 @@ def _fake_msg(blocks: list) -> Message:
     return Message(id="x", session_id="x", role="assistant", content_blocks=blocks)
 
 
-async def _tips(
-    conn, cache_totals: tuple[int, int], facts: str
-) -> list[dict[str, Any]]:
+async def _tips(conn, cache_totals: tuple[int, int]) -> list[dict[str, Any]]:
     """Reproduce ``TipRegistry`` by running the real rule classes on minimal
     messages rebuilt from ``message_blocks`` + the cache rollup, so
     heuristics, copy, and ordering stay identical to the scanners.
@@ -198,8 +186,7 @@ async def _tips(
     rw_rows = await _rows(
         conn,
         f"""SELECT mb.tool_name AS name, mb.file_path AS path
-            FROM message_blocks mb JOIN messages m {facts}
-                 ON mb.message_id = m.id
+            FROM message_blocks mb JOIN messages m ON mb.message_id = m.id
             WHERE mb.btype='tool_use' AND mb.tool_name IN ({placeholders})
             ORDER BY m.timestamp, m.rowid, mb.block_index""",
         _RW_TOOLS,
@@ -219,9 +206,8 @@ async def _tips(
 
     over_rows = await _rows(
         conn,
-        f"""SELECT mb.tool_use_id AS tid, mb.result_chars AS chars
-           FROM message_blocks mb JOIN messages m {facts}
-                 ON mb.message_id = m.id
+        """SELECT mb.tool_use_id AS tid, mb.result_chars AS chars
+           FROM message_blocks mb JOIN messages m ON mb.message_id = m.id
            WHERE mb.btype='tool_result' AND mb.result_chars >= ?
            ORDER BY m.timestamp, m.rowid, mb.block_index""",
         (OversizedToolResultRule()._threshold,),
@@ -271,8 +257,7 @@ async def compute_bundle(conn, files_top_n: int = 20) -> dict[str, Any]:
     purely cosmetic chart ordering).
     """
     # One scan into a per-message temp table feeds all four usage aggregates.
-    facts = await _facts_index(conn)
-    await _build_usage(conn, facts)
+    await _build_usage(conn)
     try:
         daily_r = await daily(conn)
         models_r = await models(conn)
@@ -300,5 +285,5 @@ async def compute_bundle(conn, files_top_n: int = 20) -> dict[str, Any]:
         "stats": stats_r,
         "tools": [{"tool": r["name"], "count": r["n"]} for r in tool_rows],
         "files": [{"file": r["path"], "count": r["n"]} for r in file_rows],
-        "tips": await _tips(conn, cache_totals, facts),
+        "tips": await _tips(conn, cache_totals),
     }

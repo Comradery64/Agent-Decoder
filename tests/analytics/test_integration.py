@@ -3,7 +3,6 @@
 import tempfile
 from pathlib import Path
 
-import pytest
 from httpx import AsyncClient, ASGITransport
 
 from agent_decoder.db import Database
@@ -184,33 +183,18 @@ async def test_session_list_can_return_only_named_sessions():
     assert miss.json() == []
 
 
-@pytest.mark.parametrize(
-    "columns, tables",
-    [
-        (  # search ordering
-            "m.timestamp",
-            "messages_fts_map m0 JOIN messages m {i} ON m.id = m0.message_id",
-        ),
-        (  # analytics
-            "m.timestamp, m.session_id, m.model, m.is_sidechain, m.input_tokens, "
-            "m.output_tokens, m.cache_creation_tokens, m.cache_read_tokens, "
-            "p.role, p.is_meta",
-            "messages m {i} LEFT JOIN messages p {i} ON m.parent_id = p.id",
-        ),
-    ],
-)
-async def test_facts_index_spares_reading_message_rows(columns, tables):
+async def test_search_sorts_from_the_index_without_reading_message_rows():
     with tempfile.TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "test.db"
         await _seed_db(db_path)
         async with Database(db_path) as db:
-            await db.ensure_facts_index()
-            tables = tables.format(i="INDEXED BY idx_messages_facts")
+            await db.ensure_search_index()
             async with db._conn.execute(
-                f"EXPLAIN QUERY PLAN SELECT {columns} FROM {tables}"
+                "EXPLAIN QUERY PLAN SELECT m.timestamp FROM messages_fts_map fm "
+                "JOIN messages m ON m.id = fm.message_id"
             ) as cur:
                 plan = " ".join([r["detail"] for r in await cur.fetchall()])
-    assert plan.count("COVERING INDEX idx_messages_facts") == tables.count("INDEXED")
+    assert "COVERING INDEX idx_messages_id_timestamp" in plan
 
 
 async def test_session_detail_limit_returns_the_newest_messages():
