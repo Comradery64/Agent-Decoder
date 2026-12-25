@@ -38,6 +38,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Opening a chat draws about a screenful of turns first, uses plain scrollbars inside
   messages, and a live change redraws only the messages it touched.
 - The dashboard re-reads only the recent chats that changed.
+- The dashboard no longer loads every chat and counts every message to show ten chats
+  and a total. The total now sums each chat's own count, so messages shared by forked
+  chats count once per chat.
+- Dashboard activity, tools and files show at once after a restart: the last result is
+  kept in the index and refreshed in the background. Computing it no longer reads
+  message text, once a one-time index build (about a minute) is done.
 - Search no longer reads every matching message to pick the newest 50.
   Common words, such as "the", no longer take tens of seconds.
 - Large responses are built off the event loop, so one huge chat can't stall the

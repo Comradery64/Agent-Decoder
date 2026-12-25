@@ -744,9 +744,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                 print(f"Warning: startup checkpoint failed: {exc}")
             async with Database(db_path) as db:
                 try:
-                    await db.ensure_search_index()
+                    await db.ensure_facts_index()
                 except Exception as exc:
-                    print(f"Warning: building the search index failed: {exc}")
+                    print(f"Warning: building the message index failed: {exc}")
                 await do_scan(db)
 
         _state["watch_task"] = asyncio.create_task(
@@ -935,7 +935,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
     # the common case (dashboard re-opened, data unchanged → instant).
     # A live agent changes the signature about once a second, and a recompute
     # joins the whole corpus, so a stale bundle is served as is and refreshed in
-    # the background at most every ANALYTICS_REFRESH_S.
+    # the background at most every ANALYTICS_REFRESH_S. The bundle is also saved in
+    # the index: computing it takes from seconds to a minute, too long to make the
+    # first page after a restart wait.
     ANALYTICS_REFRESH_S = 300.0
     _analytics_cache: dict = {}
     _analytics_cache_sig: list = [None]  # boxed so the closure can rebind it
@@ -961,6 +963,12 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
 
     async def _analytics_bundle(db: Database) -> dict:
         sig = await db.analytics_signature()
+        if not _analytics_cache:
+            async with _analytics_lock:
+                saved = None if _analytics_cache else await db.load_analytics_bundle()
+                if saved:
+                    _analytics_cache.update(saved)
+                    _analytics_state["computed_at"] = float("-inf")
         if _analytics_cache:
             task = _analytics_state["task"]
             age = time.monotonic() - _analytics_state["computed_at"]
@@ -988,6 +996,10 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             _analytics_cache.update(bundle)
             _analytics_cache_sig[0] = sig
             _analytics_state["computed_at"] = time.monotonic()
+            try:
+                await db.save_analytics_bundle(bundle)
+            except Exception as exc:
+                print(f"Warning: saving analytics failed: {exc}")
             return _analytics_cache
 
     # ------------------------------------------------------------------
@@ -1286,11 +1298,9 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
         data_sources = _state["config"].get_active_data_sources()
         async with Database(db_path) as db:
             projects = await db.get_projects(data_sources)
-            sessions = await db.get_sessions(data_sources=data_sources)
+            recent = await db.get_sessions(data_sources=data_sources, limit=10)
             stats = await db.get_stats()
 
-            # Only load messages for the 10 most recent sessions
-            recent = sessions[:10]
             recent_data: list[dict] = []
             all_recent_prompts: list = []
             all_recent_msgs: list = []

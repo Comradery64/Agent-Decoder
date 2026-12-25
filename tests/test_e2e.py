@@ -10,6 +10,7 @@ Coverage targets:
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import tempfile
 from pathlib import Path
@@ -591,6 +592,33 @@ class TestAnalyticsPrompts:
 # ---------------------------------------------------------------------------
 # Analytics — daily
 # ---------------------------------------------------------------------------
+
+
+class TestAnalyticsSurviveRestart:
+    async def test_saved_result_is_served_then_refreshed(self, tmp_path):
+        db_path = tmp_path / "test.db"
+        await _seed_db(db_path)
+
+        async def daily(app):
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as c:
+                return (await c.get("/api/analytics/daily")).json()
+
+        fresh = await daily(_make_app(db_path, config=AppConfig()))
+        assert fresh
+        async with Database(db_path) as db:
+            saved = await db.load_analytics_bundle()
+            assert saved["daily"] == fresh
+            await db.save_analytics_bundle({**saved, "daily": []})
+
+        app = _make_app(db_path, config=AppConfig())  # the restart
+        assert await daily(app) == []  # the saved result, without computing
+        for _ in range(200):
+            if (got := await daily(app)) == fresh:
+                break
+            await asyncio.sleep(0.05)
+        assert got == fresh
 
 
 class TestAnalyticsDaily:

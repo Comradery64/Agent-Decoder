@@ -151,11 +151,14 @@ def _old_bundle(msgs):
     }
 
 
+@pytest.mark.parametrize("indexed", [False, True])
 @pytest.mark.parametrize("key", ["daily", "models", "stats", "tools", "files", "tips"])
-async def test_fast_matches_scanner(tmp_path, key):
+async def test_fast_matches_scanner(tmp_path, key, indexed):
     db_path = tmp_path / "index.db"
     await _seed(db_path)
     async with Database(db_path) as db:
+        if indexed:
+            await db.ensure_facts_index()
         old = _old_bundle(await db.get_all_messages())
         new = await fast.compute_bundle(db._conn)
     if key in ("tools", "files"):
