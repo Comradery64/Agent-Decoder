@@ -2382,11 +2382,10 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                             timeout=30.0,
                             return_when=asyncio.FIRST_COMPLETED,
                         )
-                    except Exception:
-                        queue_get.cancel()
-                        return
+                    finally:  # also when the client goes away mid-wait
+                        if not queue_get.done():
+                            queue_get.cancel()
                     if disconnect_task in done:
-                        queue_get.cancel()
                         return
                     if queue_get in done:
                         event = queue_get.result()
@@ -2395,7 +2394,6 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
                         yield f"data: {json.dumps(event)}\n\n"
                     else:
                         # Timeout — emit keepalive and poll again.
-                        queue_get.cancel()
                         yield ": keepalive\n\n"
             finally:
                 disconnect_task.cancel()

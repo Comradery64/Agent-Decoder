@@ -220,8 +220,18 @@ def _exit_now(code: int) -> None:
     os._exit(code)
 
 
+def _not_a_cut_off_request(record) -> bool:
+    error = record.exc_info[1] if record.exc_info else ""
+    return "timeout graceful shutdown" not in f"{record.getMessage()} {error}"
+
+
 class _Server(uvicorn.Server):
     async def shutdown(self, sockets=None) -> None:
+        import logging as _logging
+
+        # Requests still running after the grace period are cancelled on purpose;
+        # don't print a traceback for each.
+        _logging.getLogger("uvicorn.error").addFilter(_not_a_cut_off_request)
         self.config.app.state.close_event_streams()
         await super().shutdown(sockets)  # includes the app's own cleanup
         _exit_now(0)
