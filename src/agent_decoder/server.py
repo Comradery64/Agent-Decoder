@@ -971,10 +971,11 @@ def create_app(config: AppConfig, db_path: Path) -> FastAPI:
             async with _analytics_lock:
                 saved = None if _analytics_cache else await db.load_analytics_bundle()
                 if saved:
+                    if "computed_at" not in saved:  # saved by an earlier build
+                        saved["computed_at"] = time.time()
+                        await db.save_analytics_bundle(saved)
                     _analytics_cache.update(saved)
-                    _analytics_state["computed_at"] = saved.get(
-                        "computed_at", time.time()
-                    )
+                    _analytics_state["computed_at"] = saved["computed_at"]
         if _analytics_cache:
             task = _analytics_state["task"]
             age = time.time() - _analytics_state["computed_at"]
