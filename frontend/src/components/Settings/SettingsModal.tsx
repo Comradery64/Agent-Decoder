@@ -318,7 +318,7 @@ export default function SettingsModal() {
                   <>
                     <div>
                       <div style={{ fontSize: "13px", color: "var(--text-primary)", marginBottom: "6px" }}>
-                        PTY font
+                        Terminal font
                       </div>
                       <NativePtyFontPicker
                         value={config.native_pty_font_family ?? "monaspace-argon"}
@@ -368,7 +368,7 @@ export default function SettingsModal() {
                         </button>
                       </div>
                       <div style={{ fontSize: "12px", color: "var(--text-tertiary)", marginTop: "6px", lineHeight: 1.4 }}>
-                        Column width Claude wraps to in Native View. Applies to new sessions; the view renders at this width and never reflows.
+                        Characters per line in Native view. Applies to newly started sessions.
                       </div>
                     </div>
                   </>
@@ -389,10 +389,13 @@ export default function SettingsModal() {
                           type="number"
                           min={1024}
                           max={65535}
-                          value={config.port}
-                          onChange={(e) => {
+                          aria-label="Port"
+                          defaultValue={config.port}
+                          // On leaving the field, so a half-typed port is never saved.
+                          onBlur={(e) => {
                             const port = parseInt(e.target.value, 10);
                             if (port >= 1024 && port <= 65535) save({ ...config, port });
+                            else e.target.value = String(config.port);
                           }}
                           style={{
                             width: "90px", padding: "5px 8px", fontSize: "13px",

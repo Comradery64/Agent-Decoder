@@ -34,11 +34,12 @@ export function RecapSettings({
             type="number"
             min={1}
             max={60}
-            value={minutes}
+            defaultValue={minutes}
             disabled={!enabled}
-            onChange={(e) => {
+            onBlur={(e) => {
               const n = parseInt(e.target.value, 10);
               if (n >= 1 && n <= 60) onChange({ ...config, claude_recap_idle_minutes: n });
+              else e.target.value = String(config.claude_recap_idle_minutes);
             }}
             style={{
               width: "80px",
@@ -53,8 +54,8 @@ export function RecapSettings({
           />
         </div>
         <div style={HINT_STYLE}>
-          Generate a short Haiku-backed summary when you return to a session after being away.
-          Recaps are stored in agent-decoder only — they never modify your conversation file.
+          Writes a short summary (using Haiku) when you return to a chat after being away.
+          Recaps are kept in Agent Decoder only — they never modify your conversation file.
         </div>
       </div>
     </div>

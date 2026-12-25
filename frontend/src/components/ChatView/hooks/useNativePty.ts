@@ -76,7 +76,7 @@ export function useNativePty(
         const message = err instanceof Error ? err.message : String(err);
         const missingChannel = isMissingPtyChannelError(message);
         if (!missingChannel) {
-          setError(err instanceof Error ? err.message : "Native PTY unavailable");
+          setError(err instanceof Error ? err.message : "The terminal is unavailable");
           return;
         }
         // No live PTY yet — start one so the native view can display it (native
@@ -97,7 +97,7 @@ export function useNativePty(
             setError(
               focusErr instanceof Error
                 ? focusErr.message
-                : "Native PTY unavailable"
+                : "The terminal is unavailable"
             );
           }
         } finally {

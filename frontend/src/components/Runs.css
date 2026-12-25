@@ -3,6 +3,7 @@
 .runs-page header p, .run-muted, .runs-page small, .run-detail dt { color: var(--text-secondary); }
 .runs-page h1 { font-size: 26px; margin-top: 0; }
 .runs-page h2 { font-size: 18px; margin: 0; }
+.runs-page { font-size: 14px; }
 .runs-page p { line-height: 1.5; }
 .runs-page a { color: var(--text-accent); text-underline-offset: 3px; }
 .runs-filters { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; margin-block: 24px; }
@@ -14,6 +15,7 @@
 .runs-page button:disabled { opacity: .45; cursor: default; }
 .runs-page :focus-visible { outline: 2px solid var(--border-accent); outline-offset: 2px; }
 .runs-page .runs-empty { padding-block: 48px; text-align: center; color: var(--text-secondary); }
+.run-card p { margin: 8px 0; }
 .runs-list { display: grid; gap: 12px; }
 .run-card { border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 18px; overflow-wrap: anywhere; background: var(--bg-base); }
 .run-card-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }

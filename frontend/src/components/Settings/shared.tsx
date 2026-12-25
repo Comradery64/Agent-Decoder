@@ -70,7 +70,7 @@ export function Checkbox({
         flexShrink: 0,
         marginTop: "1px",
         background: checked ? tint : "var(--bg-tool-block)",
-        border: `1px solid ${checked ? tint : "var(--border-default)"}`,
+        border: `1px solid ${checked ? tint : "var(--text-tertiary)"}`,
         borderRadius: "3px",
         cursor: "pointer",
         padding: 0,

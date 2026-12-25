@@ -600,6 +600,7 @@ export interface DashboardData {
 export interface AgentRun {
   id: string;
   provider: string;
+  title?: string | null;
   native_session_id: string;
   model: string | null;
   project_id: string | null;

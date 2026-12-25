@@ -91,7 +91,10 @@ export function ConversationHeader({
   nativeStateLabel = null,
   nativeNeedsAction = false,
 }: ConversationHeaderProps) {
-  const title = session === null ? "Loading…" : (session.title ?? "Untitled");
+  const folder = session?.cwd?.split("/").filter(Boolean).pop();
+  const title = session === null
+    ? "Loading…"
+    : session.title ?? (session.message_count === 0 && folder ? `New task in ${folder}` : "Untitled");
   const modelLabel = session?.model ? formatModelDisplay(session.model) : null;
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -177,6 +180,7 @@ export function ConversationHeader({
           }}
         >
           <h1
+            title={session?.cwd ?? undefined}
             style={{
               margin: 0,
               fontSize: "14px",

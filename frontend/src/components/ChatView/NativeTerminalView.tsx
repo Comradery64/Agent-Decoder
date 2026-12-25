@@ -31,6 +31,7 @@ interface NativeTerminalViewProps {
 // reflow gutter). The terminal is pinned to it; only rows track the viewport.
 const DEFAULT_NATIVE_COLS = 100;
 const TERMINAL_FONT_SIZE = 13;
+const MIN_TERMINAL_FONT_SIZE = 8;
 const NATIVE_SCROLLBACK_ROWS = 5000;
 
 function cssToken(name: string, fallback: string): string {
@@ -255,13 +256,22 @@ export function NativeTerminalView({ sessionId, onNotice }: NativeTerminalViewPr
     };
     // Width is pinned to nativeCols (matches the PTY spawn width); only the row
     // count follows the viewport height. xterm reflows losslessly anyway, but
-    // pinning keeps the browser terminal exactly the PTY's width.
+    // pinning keeps the browser terminal exactly the PTY's width. In a pane too
+    // narrow for that (Split), shrink the text until every column fits.
     const syncTerminalSize = () => {
+      const fitting = fitAddon.proposeDimensions()?.cols;
+      if (fitting) {
+        const size = (terminal.options.fontSize ?? TERMINAL_FONT_SIZE) * (fitting / nativeCols);
+        terminal.options.fontSize = Math.max(
+          MIN_TERMINAL_FONT_SIZE,
+          Math.min(TERMINAL_FONT_SIZE, Math.floor(size * 2) / 2),
+        );
+      }
       const dimensions = fitAddon.proposeDimensions();
       const rows = dimensions?.rows ?? terminal.rows;
       terminal.resize(nativeCols, rows);
       if (setInitialTerminalSize({ rows, cols: nativeCols })) return;
-      void resize(rows, nativeCols);
+      void resize(rows, nativeCols).catch(() => {}); // not spawned yet
     };
     syncSizeRef.current = syncTerminalSize;
     syncTerminalSize();
@@ -290,6 +300,7 @@ export function NativeTerminalView({ sessionId, onNotice }: NativeTerminalViewPr
     const terminal = terminalRef.current;
     if (!terminal) return;
     terminal.options.fontFamily = nativePtyFontStack(nativeFont);
+    syncSizeRef.current?.(); // the new font may be wider
   }, [nativeFont, terminalReady]);
 
   useEffect(() => {
@@ -361,7 +372,7 @@ export function NativeTerminalView({ sessionId, onNotice }: NativeTerminalViewPr
     // corrected — which left the app drawing into only the top rows with a
     // blank gap below (the "broken viewport" bug).
     if (syncSizeRef.current) syncSizeRef.current();
-    else void resize(terminal.rows, nativeCols);
+    else void resize(terminal.rows, nativeCols).catch(() => {});
   }, [alive, resize, nativeCols]);
 
   // NOTE: there used to be a scroll-settle hack here that called
@@ -373,8 +384,8 @@ export function NativeTerminalView({ sessionId, onNotice }: NativeTerminalViewPr
 
   useEffect(() => {
     const text = error
-      ?? (starting ? "Starting native PTY…" : null)
-      ?? (alive === false ? "Native PTY stopped" : null);
+      ?? (starting ? "Starting the terminal…" : null)
+      ?? (alive === false ? "The terminal session has stopped" : null);
     if (!text) {
       lastNoticeRef.current = null;
       return;
@@ -412,7 +423,7 @@ export function NativeTerminalView({ sessionId, onNotice }: NativeTerminalViewPr
         // clipping the top border of claude's first prompt box. border-box keeps
         // the host at 100% height so the inset eats into the content area (the
         // fit addon reads clientHeight) instead of overflowing the section.
-        style={{ height: "100%", width: "100%", boxSizing: "border-box", paddingTop: "12px", display: "flex", justifyContent: "center", alignItems: "flex-start" }}
+        style={{ height: "100%", width: "100%", boxSizing: "border-box", paddingTop: "12px", display: "flex", justifyContent: "safe center", overflowX: "auto", alignItems: "flex-start" }}
       />
     </section>
   );

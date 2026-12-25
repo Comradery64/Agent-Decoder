@@ -74,7 +74,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                     await self.runs.update(
                         sid,
                         "blocked",
-                        "Terminal transport disconnected; process outcome unknown",
+                        "Lost contact with the session; how it ended is unknown",
                         "transport_unobserved",
                     )
                 continue
@@ -91,7 +91,10 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                 await self.runs.update(
                     sid,
                     state,
-                    f"Advisory native screen: {native}; task outcome unknown",
+                    {
+                        "awaiting_input": "Waiting for your next message",
+                        "running": "Working",
+                    }.get(state, f"Needs a look in Native: {native.replace('_', ' ')}"),
                     "screen_classifier",
                     observed=True,
                     observation_at=stamp,
@@ -121,7 +124,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                     await self.runs.update(
                         session_id,
                         "blocked",
-                        "Prior managed process no longer exists; outcome unknown",
+                        "The session is no longer running; how it ended is unknown",
                         "process_absent",
                         close_unknown=True,
                     )
@@ -146,7 +149,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                 await self.runs.update(
                     session_id,
                     "blocked" if existing or surviving else "failed",
-                    "Launch or attachment rejected; no successful start observed",
+                    "The session could not be started",
                     "launch_error",
                 )
                 raise
@@ -154,7 +157,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                 await self.runs.update(
                     session_id,
                     "blocked",
-                    "Managed terminal attached; waiting for a screen observation",
+                    "Connected; waiting for the first screen",
                     "managed_attach",
                     observed=True,
                 )
@@ -208,7 +211,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                 await self.runs.update(
                     session_id,
                     "blocked",
-                    "Managed process replaced; prior outcome unknown",
+                    "Replaced by a new session; how this one ended is unknown",
                     "process_replaced",
                     close_unknown=True,
                 )
@@ -226,7 +229,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                 await self.runs.update(
                     session_id,
                     "blocked",
-                    "Launch configuration replaced persistent process; prior outcome unknown",
+                    "Restarted with new settings; how this one ended is unknown",
                     "process_replaced",
                     close_unknown=True,
                 )
@@ -239,9 +242,9 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
             await self.runs.update(
                 session_id,
                 "blocked" if persistent else "failed",
-                "Attachment failed; managed process survives"
+                "Could not connect, but the session is still running"
                 if persistent
-                else "Managed process launch failed",
+                else "The session could not be started",
                 "attach_error" if persistent else "launch_error",
             )
             raise
@@ -259,7 +262,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
         await self.runs.update(
             session_id,
             "running",
-            "Decoded input submitted; completion not yet established",
+            "Message sent; working",
             "decoded_submit",
             observed=True,
         )
@@ -280,7 +283,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
             await self.runs.update(
                 session_id,
                 "running",
-                "Native Enter sent; command and outcome unverified",
+                "Input sent from Native; working",
                 "native_input",
                 observed=True,
             )
@@ -348,7 +351,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
             await self.runs.update(
                 session_id,
                 "canceled",
-                "User explicitly terminated managed execution",
+                "Stopped by you",
                 "explicit_kill",
             )
 
@@ -406,7 +409,7 @@ class ExecutionManager(PtyManager, DriverSessionPolicy):
                 await self.runs.update(
                     run.native_session_id,
                     "blocked",
-                    "Server detached; process outcome unobserved",
+                    "Agent Decoder was closed; how it ended is unknown",
                     "server_shutdown",
                     close_unknown=self.status(run.native_session_id).get("backend")
                     == "direct"

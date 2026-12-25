@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import type { AppConfig, NativePtyState, SessionDetail } from "../../api/types";
 import { api } from "../../api/client";
-import { getCached, fetchSession } from "../../api/sessionCache";
+import { getCached, fetchSession, subscribeSession } from "../../api/sessionCache";
 import { useAppStore } from "../../store";
 import { lsGetMap, LS } from "../../utils/localStorage";
 import { emit, on } from "../../utils/events";
@@ -402,12 +402,18 @@ export default function ChatView() {
       return;
     }
     let cancelled = false;
-    const renamed = lsGetMap(LS.RENAMED)[selectedSessionId];
     const apply = (detail: SessionDetail) => {
       // Apply the provider skin imperatively in the SAME commit as the content
       // swap, so the whole shell re-themes in one paint instead of piecemeal.
       applyProviderSkin(detail.provider ?? "claude");
-      setSession(renamed ? { ...detail, title: renamed } : detail);
+      const title = lsGetMap(LS.RENAMED)[selectedSessionId] ?? detail.title;
+      // Live changes land here about once a second; only what the header shows
+      // is worth a redraw (a new task gets its title and model this way).
+      setSession((prev) =>
+        prev?.id === detail.id && prev.title === title && prev.model === detail.model
+        && prev.cwd_exists === detail.cwd_exists && !prev.message_count === !detail.message_count
+          ? prev
+          : { ...detail, title });
     };
     // Route through the SAME shared sessionCache that MessageList + ChatInputBar
     // use (via useSessionDetail). Previously ChatView fetched uncached via
@@ -418,10 +424,11 @@ export default function ChatView() {
     // a miss shares ONE deduped fetch with the panel, so they still land as one.
     const cached = getCached(selectedSessionId);
     if (cached) apply(cached);
+    const off = subscribeSession(selectedSessionId, apply);
     fetchSession(selectedSessionId, api.getSession)
       .then((detail) => { if (!cancelled) apply(detail); })
       .catch(() => {});
-    return () => { cancelled = true; };
+    return () => { cancelled = true; off(); };
   }, [selectedSessionId]);
 
   useEffect(() => {
@@ -440,6 +447,12 @@ export default function ChatView() {
       setComposerFocusRequest((value) => value + 1);
     });
   }, [generateRecap, selectedSessionId]);
+
+  // A new task is for typing into: put the cursor there.
+  const isNewTask = session?.id === selectedSessionId && session?.message_count === 0;
+  useEffect(() => {
+    if (isNewTask) setComposerFocusRequest((value) => value + 1);
+  }, [isNewTask, selectedSessionId]);
 
   const handleNativeNotice = useCallback((notice: NativePtyNotice) => {
     nativeNoticeId.current += 1;
@@ -550,7 +563,7 @@ export default function ChatView() {
           role={nativeNotice.kind === "error" ? "alert" : "status"}
           style={{
             position: "absolute",
-            top: "12px",
+            top: "calc(var(--header-height) + 8px)", // below the view buttons
             left: "50%",
             transform: "translateX(-50%)",
             zIndex: 10,

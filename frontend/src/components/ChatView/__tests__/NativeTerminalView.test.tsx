@@ -312,7 +312,7 @@ describe("NativeTerminalView", () => {
 
     await waitFor(() => {
       expect(onNotice).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: "info", text: "Native PTY stopped" }),
+        expect.objectContaining({ kind: "info", text: "The terminal session has stopped" }),
       );
     });
   });

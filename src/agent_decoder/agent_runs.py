@@ -49,6 +49,7 @@ def now() -> str:
 
 class AgentRun(BaseModel):
     id: str
+    title: str | None = None  # of the chat; joined in, not stored
     provider: str
     native_session_id: str
     model: str | None = None
@@ -81,7 +82,7 @@ class RunStore:
         async with aiosqlite.connect(self.path, timeout=60) as db:
             await db.executescript(RUN_SCHEMA)
             await db.execute(
-                "UPDATE agent_runs SET state='blocked', reason='Server restarted; process not yet reobserved', provenance='server_restart', updated_at=? WHERE ended_at IS NULL",
+                "UPDATE agent_runs SET state='blocked', reason='Agent Decoder was restarted; the session has not been seen since', provenance='server_restart', updated_at=? WHERE ended_at IS NULL",
                 (now(),),
             )
             await db.commit()
@@ -122,18 +123,19 @@ class RunStore:
                     params.append(value)
             if q:
                 clauses.append(
-                    "lower(coalesce(r.cwd,'') || ' ' || coalesce(r.project_id,'') || ' ' || coalesce(r.model,'') || ' ' || coalesce(r.git_branch,'') || ' ' || r.native_session_id || ' ' || r.id) LIKE ?"
+                    "lower(coalesce(sm.custom_title,s.title,'') || ' ' || coalesce(r.cwd,'') || ' ' || coalesce(r.project_id,'') || ' ' || coalesce(r.model,'') || ' ' || coalesce(r.git_branch,'') || ' ' || r.native_session_id || ' ' || r.id) LIKE ?"
                 )
                 params.append("%" + q.lower() + "%")
             where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
             rows = await db.execute(
-                """SELECT r.id, r.provider, r.native_session_id,
+                """SELECT r.id, coalesce(sm.custom_title,s.title) AS title, r.provider, r.native_session_id,
               coalesce(r.model,s.model) AS model, coalesce(r.project_id,s.project_id) AS project_id,
               coalesce(r.cwd,s.cwd) AS cwd, coalesce(r.git_branch,s.git_branch) AS git_branch,
               CASE WHEN r.project_id IS NULL THEN coalesce(s.is_worktree,r.is_worktree) ELSE r.is_worktree END AS is_worktree,
               r.task_id,r.parent_run_id,r.state,r.reason,r.provenance,r.created_at,r.updated_at,
               r.last_observed_at,r.ended_at,(s.id IS NOT NULL) AS source_available
-              FROM agent_runs r LEFT JOIN sessions s ON s.id=r.native_session_id"""
+              FROM agent_runs r LEFT JOIN sessions s ON s.id=r.native_session_id
+              LEFT JOIN session_meta sm ON sm.session_id=r.native_session_id"""
                 + where
                 + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
                 (*params, limit, offset),
@@ -179,13 +181,13 @@ class RunStore:
                     provider=provider,
                     native_session_id=session_id,
                     state="starting",
-                    reason="Managed launch or attachment requested",
+                    reason="Starting",
                     provenance="execution_manager",
                     created_at=stamp,
                     updated_at=stamp,
                     **values,
                 )
-                data = run.model_dump(exclude={"source_available"})
+                data = run.model_dump(exclude={"source_available", "title"})
                 await db.execute(
                     f"INSERT INTO agent_runs ({','.join(data)}) VALUES ({','.join('?' for _ in data)})",
                     tuple(data.values()),

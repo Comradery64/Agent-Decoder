@@ -22,7 +22,7 @@ export function NativePtyFontPicker({ value, onChange }: NativePtyFontPickerProp
     <div>
       <div
         role="listbox"
-        aria-label="PTY font"
+        aria-label="Terminal font"
         style={{
           maxHeight: "240px",
           overflowY: "auto",
@@ -81,11 +81,9 @@ export function NativePtyFontPicker({ value, onChange }: NativePtyFontPickerProp
         })}
       </div>
       <div style={{ fontSize: "12px", color: "var(--text-tertiary)", marginTop: "8px", lineHeight: 1.5 }}>
-        Each name is shown in its own font. Bundled fonts render everywhere.
         {notBundled.length > 0 && (
           <>
-            {" "}Fonts tagged <strong>install</strong> aren't shipped (their licenses don't
-            allow redistribution) — install them on your Mac to use them:{" "}
+            Fonts tagged <strong>install</strong> have to be installed on this computer first:{" "}
             {notBundled.map((o, i) => (
               <span key={o.value}>
                 {i > 0 ? " · " : ""}
@@ -97,10 +95,6 @@ export function NativePtyFontPicker({ value, onChange }: NativePtyFontPickerProp
             .
           </>
         )}
-        {" "}To add any other font, install it system-wide (it renders if its name matches) or,
-        for local builds, drop a <code style={{ fontFamily: "var(--font-mono)" }}>.woff2</code> into{" "}
-        <code style={{ fontFamily: "var(--font-mono)" }}>frontend/src/assets/fonts/</code> with an
-        {" "}<code style={{ fontFamily: "var(--font-mono)" }}>@font-face</code>.
       </div>
     </div>
   );
